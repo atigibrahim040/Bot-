@@ -8,4 +8,6 @@ SESSION_SECRET = os.getenv("SESSION_SECRET", "Lhosayn2079").encode()
 GITHUB_TOKEN = os.getenv("GH_PAT", "")
 GITHUB_REPO = os.getenv("GITHUB_REPO", "atigibrahim040/Bot-")
 MINIAPP_URL = os.getenv("MINIAPP_URL", "https://atigibrahim040.github.io/Bot-/miniapp/")
-DATA_DIR = os.getenv("DATA_DIR", os.path.join(os.path.dirname(__file__), "..", "data"))
+
+if not BOT_TOKEN:
+    raise ValueError("BOT_TOKEN is empty! Check GitHub Secrets.")

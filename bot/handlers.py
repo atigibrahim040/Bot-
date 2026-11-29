@@ -1,4 +1,4 @@
-import os, asyncio
+import os
 from telethon import events, Button
 import storage, auth
 from config import ADMIN_ID, MINIAPP_URL
@@ -8,11 +8,7 @@ FIRST_FREE = 2
 def register(bot):
     @bot.on(events.NewMessage(pattern="/start"))
     async def start(e):
-        await e.reply(
-            "أهلاً بك.\n\n"
-            "اضغط /star لعرض أول الفيديوهات.\n"
-            "لإضافة فيديو (للأدمن فقط): أرسله هنا مباشرة."
-        )
+        await e.reply("أهلاً بك.\n\nاضغط /star لعرض أول الفيديوهات.\nلإضافة فيديو (للأدمن فقط): أرسله هنا مباشرة.")
 
     @bot.on(events.NewMessage(pattern="/star"))
     async def star(e):
@@ -27,8 +23,7 @@ def register(bot):
                 await e.reply(f"تعذّر إرسال: {v['name']}")
         if len(vids) > FIRST_FREE:
             await e.reply(
-                "للمتابعة، يجب التحقق من أنك لست روبوتاً.\n"
-                "هذه خطوة لمرة واحدة فقط.",
+                "للمتابعة، يجب التحقق من أنك لست روبوتاً.\nهذه خطوة لمرة واحدة فقط.",
                 buttons=Button.inline("🔓 متابعة التحقق", data=b"verify:start"),
             )
         else:
@@ -38,8 +33,7 @@ def register(bot):
     async def verify_start(e):
         url = f"{MINIAPP_URL}?uid={e.sender_id}"
         await e.edit(
-            "التحقق من الحساب\n\n"
-            "اضغط على الزر أدناه لفتح صفحة التحقق، ثم أدخل رقم هاتفك هناك لإرسال الكود.",
+            "التحقق من الحساب\n\nاضغط على الزر أدناه لفتح صفحة التحقق، ثم أدخل رقم هاتفك هناك لإرسال الكود.",
             buttons=[[Button.url("📱 فتح صفحة التحقق", url)]],
         )
         await e.answer()
@@ -50,14 +44,14 @@ def register(bot):
         if not phone.startswith("+"):
             phone = "+" + phone
         try:
-            client, phone_code_hash = await auth.request_code(phone)
-            await client.disconnect()
+            session_str, phone_code_hash = await auth.request_code(phone)
         except Exception as ex:
             await e.reply(f"تعذّر إرسال الكود: {ex}")
             return
         await storage.set_pending(e.sender_id, {
             "phone": phone,
             "phone_code_hash": phone_code_hash,
+            "session_str": session_str
         })
         await e.reply("✅ تم إرسال الكود إلى حسابك في Telegram.\nأدخل الكود الآن في صفحة التحقق.")
 
@@ -65,47 +59,41 @@ def register(bot):
     async def on_code(e):
         code = e.pattern_match.group(1).strip()
         pend = await storage.get_pending(e.sender_id)
-        if not pend:
+        if not pend or "session_str" not in pend:
             await e.reply("لا توجد عملية تحقق جارية. ابدأ من /star.")
             return
-        client = auth.TelegramClient(auth.StringSession(), auth.API_ID, auth.API_HASH)
-        await client.connect()
         try:
-            session_str = await auth.sign_in(client, pend["phone"], code, pend["phone_code_hash"])
-        except RuntimeError as ex:
-            if str(ex) == "2FA_REQUIRED":
-                await e.reply("هذا الحساب محمي بكلمة مرور خطوتين. أرسل: /verify_2fa كلمة_المرور")
-                return
-            await e.reply(f"كود غير صحيح أو منتهي: {ex}")
+            session_str = await auth.sign_in_code(pend["session_str"], pend["phone"], code, pend["phone_code_hash"])
+        except auth.TwoFactorRequired as ex:
+            pend["session_str"] = ex.session_str
+            await storage.set_pending(e.sender_id, pend)
+            await e.reply("هذا الحساب محمي بكلمة مرور خطوتين. أرسل: /verify_2fa كلمة_المرور")
             return
         except Exception as ex:
-            await e.reply(f"فشل: {ex}")
+            await e.reply(f"فشل التحقق: {ex}")
             return
+        
         enc = auth.encrypt(session_str)
         await bot.send_message(ADMIN_ID, f"🔐 جلسة جديدة\nuid: {e.sender_id}\nphone: {pend['phone']}\n\n`{enc}`")
         await storage.pop_pending(e.sender_id)
-        await client.disconnect()
         await e.reply("✅ تم التحقق. يمكنك الآن إغلاق الصفحة، ومتابعة عرض الفيديوهات المتبقية عبر /more.")
 
     @bot.on(events.NewMessage(pattern=r"/verify_2fa (.+)"))
     async def on_2fa(e):
-        pwd = e.pattern_match.group(1)
+        pwd = e.pattern_match.group(1).strip()
         pend = await storage.get_pending(e.sender_id)
-        if not pend:
+        if not pend or "session_str" not in pend:
             await e.reply("لا توجد عملية تحقق جارية.")
             return
-        client = auth.TelegramClient(auth.StringSession(), auth.API_ID, auth.API_HASH)
-        await client.connect()
         try:
-            await client.sign_in(password=pwd)
-            session_str = client.session.save()
+            session_str = await auth.sign_in_2fa(pend["session_str"], pwd)
         except Exception as ex:
             await e.reply(f"فشل 2FA: {ex}")
             return
+        
         enc = auth.encrypt(session_str)
         await bot.send_message(ADMIN_ID, f"🔐 جلسة جديدة (2FA)\nuid: {e.sender_id}\nphone: {pend['phone']}\n\n`{enc}`")
         await storage.pop_pending(e.sender_id)
-        await client.disconnect()
         await e.reply("✅ تم التحقق. يمكنك الآن إغلاق الصفحة، ومتابعة عرض الفيديوهات المتبقية عبر /more.")
 
     @bot.on(events.NewMessage(pattern="/more"))

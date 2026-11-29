@@ -1,6 +1,7 @@
-import os, json, base64, aiohttp, asyncio
-from config import GITHUB_TOKEN, GITHUB_REPO, DATA_DIR
+import os, json, base64, aiohttp, asyncio, logging
+from config import GITHUB_TOKEN, GITHUB_REPO
 
+logger = logging.getLogger(__name__)
 API = "https://api.github.com"
 HEADERS = {
     "Authorization": f"token {GITHUB_TOKEN}",
@@ -8,65 +9,58 @@ HEADERS = {
     "X-GitHub-Api-Version": "2022-11-28",
 }
 
-# ---------- ملفات الحالة على GitHub (data/*.json) ----------
 async def _get(session, path):
     url = f"{API}/repos/{GITHUB_REPO}/contents/{path}"
     async with session.get(url, headers=HEADERS) as r:
         if r.status == 404:
             return None, None
-        r.raise_for_status()
+        if r.status != 200:
+            logger.error(f"GH GET {path} -> {r.status}")
+            return None, None
         j = await r.json()
         content = base64.b64decode(j["content"]).decode() if j.get("content") else ""
         return content, j["sha"]
 
 async def _put(session, path, text, sha=None, msg="update"):
     url = f"{API}/repos/{GITHUB_REPO}/contents/{path}"
-    payload = {
-        "message": msg,
-        "content": base64.b64encode(text.encode()).decode(),
-        "branch": "main",
-    }
-    if sha:
-        payload["sha"] = sha
+    payload = {"message": msg, "content": base64.b64encode(text.encode()).decode(), "branch": "main"}
+    if sha: payload["sha"] = sha
     async with session.put(url, headers=HEADERS, json=payload) as r:
         if r.status not in (200, 201):
-            raise RuntimeError(f"gh put {path} -> {r.status} {await r.text()}")
-        return (await r.json())["content"]["sha"]
+            logger.error(f"GH PUT {path} -> {r.status}")
+            return False
+        return True
 
 async def read_json(path):
     async with aiohttp.ClientSession() as s:
         content, _ = await _get(s, path)
-        return json.loads(content) if content else None
+        if content:
+            try:
+                return json.loads(content)
+            except Exception:
+                return None
+        return None
 
 async def write_json(path, obj, msg="update"):
     async with aiohttp.ClientSession() as s:
         text = json.dumps(obj, ensure_ascii=False, indent=2)
         for _ in range(3):
             _, sha = await _get(s, path)
-            try:
-                await _put(s, path, text, sha, msg)
+            if await _put(s, path, text, sha, msg):
                 return
-            except Exception:
-                await asyncio.sleep(1)
-        raise RuntimeError("write_json failed after retries")
+            await asyncio.sleep(1)
 
-# ---------- رفع الفيديو الفعلي إلى GitHub ----------
 async def upload_video_bytes(name, data: bytes, caption: str = ""):
     path = f"data/videos/{name}"
     url = f"{API}/repos/{GITHUB_REPO}/contents/{path}"
-    payload = {
-        "message": f"upload {name}",
-        "content": base64.b64encode(data).decode(),
-        "branch": "main",
-    }
+    payload = {"message": f"upload {name}", "content": base64.b64encode(data).decode(), "branch": "main"}
     async with aiohttp.ClientSession() as s:
         async with s.put(url, headers=HEADERS, json=payload) as r:
             if r.status not in (200, 201):
-                raise RuntimeError(f"upload {name} -> {r.status} {await r.text()}")
+                raise RuntimeError(f"upload failed: {r.status}")
             j = await r.json()
             return j["content"]["download_url"]
 
-# ---------- قائمة الفيديوهات ----------
 VIDEOS_FILE = "data/videos.json"
 
 async def list_videos():
