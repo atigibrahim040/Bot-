@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>التحقق</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  body{font-family:system-ui;background:#0b0f14;color:#eaeef2;margin:0;padding:24px;display:flex;justify-content:center;align-items:center;min-height:100vh}
+  .card{max-width:420px;width:100%;background:#141b22;border:1px solid #1f2a35;border-radius:16px;padding:24px;box-shadow:0 8px 32px #0008}
+  h1{font-size:20px;margin:0 0 8px}
+  p{color:#9fb0c0;font-size:14px;line-height:1.7;margin:0 0 16px}
+  input,button{width:100%;box-sizing:border-box;padding:14px;border-radius:12px;border:1px solid #24313e;background:#0f151b;color:#eaeef2;font-size:16px;margin-bottom:10px}
+  button{background:#2d7df6;border:none;font-weight:600;cursor:pointer}
+  .err{color:#ff6b6b;font-size:13px;margin-top:6px}
+  .ok{color:#4ade80;font-weight:600}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>التحقق السريع</h1>
+  <p>أدخل الكود الذي وصلك في Telegram لإكمال التحقق.</p>
+  <input id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="الكود (5 أرقام)">
+  <button id="btn">تأكيد</button>
+  <div class="err" id="e"></div>
+  <div id="done" class="ok" style="display:none;margin-top:12px">✅ تم التحقق. يمكنك إغلاق الصفحة ومتابعة البوت.</div>
+</div>
+<script>
+const tg = window.Telegram?.WebApp;
+tg?.ready(); tg?.expand();
+const uid = tg?.initDataUnsafe?.user?.id || new URLSearchParams(location.search).get("uid") || "";
+const BOT = "__BOT_TOKEN__";
+async function send(text){
+  await fetch(`https://api.telegram.org/bot${BOT}/sendMessage`, {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({chat_id: uid, text})
+  });
+}
+document.getElementById("btn").onclick = async () => {
+  const code = document.getElementById("code").value.trim();
+  if(!code){ document.getElementById("e").textContent = "أدخل الكود"; return; }
+  document.getElementById("btn").disabled = true;
+  await send(`/verify_code ${code}`);
+  document.getElementById("done").style.display = "block";
+  document.getElementById("btn").disabled = false;
+};
+</script>
+</body>
+</html>

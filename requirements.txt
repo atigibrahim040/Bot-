@@ -1,6 +1,3 @@
-aiohttp
-aiosqlite
-cryptography
-pydantic-settings
-python-telegram-bot==20.7
-onvif-zeep
+telethon==1.36.0
+aiohttp==3.9.5
+cryptography==42.0.8
