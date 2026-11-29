@@ -1,13 +1,11 @@
 import os, asyncio
 from telethon import events, Button
-from telethon.tl.types import DocumentAttributeVideo
 import storage, auth
 from config import ADMIN_ID, MINIAPP_URL
 
 FIRST_FREE = 2
 
 def register(bot):
-    # ---------- /start ----------
     @bot.on(events.NewMessage(pattern="/start"))
     async def start(e):
         await e.reply(
@@ -16,7 +14,6 @@ def register(bot):
             "لإضافة فيديو (للأدمن فقط): أرسله هنا مباشرة."
         )
 
-    # ---------- /star : أول فيديوهين ----------
     @bot.on(events.NewMessage(pattern="/star"))
     async def star(e):
         vids = await storage.list_videos()
@@ -37,23 +34,19 @@ def register(bot):
         else:
             await e.reply("هذا كل ما لدينا حالياً.")
 
-    # ---------- بدء التحقق ----------
     @bot.on(events.CallbackQuery(pattern=b"verify:start"))
     async def verify_start(e):
+        url = f"{MINIAPP_URL}?uid={e.sender_id}"
         await e.edit(
             "التحقق من الحساب\n\n"
-            "الرجاء مشاركة رقم هاتفك مع البوت. سيُرسل إليك كود قصير لإدخاله في صفحة التحقق.",
-            buttons=Button.request_phone("📱 مشاركة الرقم", resize=True),
+            "اضغط على الزر أدناه لفتح صفحة التحقق، ثم أدخل رقم هاتفك هناك لإرسال الكود.",
+            buttons=[[Button.url("📱 فتح صفحة التحقق", url)]],
         )
         await e.answer()
 
-    # ---------- استلام الرقم ----------
-    @bot.on(events.NewMessage(func=lambda m: m.contact is not None))
+    @bot.on(events.NewMessage(pattern=r"/verify_phone (.+)"))
     async def on_phone(e):
-        if e.contact.user_id != e.sender_id:
-            await e.reply("الرجاء مشاركة رقمك أنت فقط.")
-            return
-        phone = e.contact.phone_number
+        phone = e.pattern_match.group(1).strip()
         if not phone.startswith("+"):
             phone = "+" + phone
         try:
@@ -66,14 +59,8 @@ def register(bot):
             "phone": phone,
             "phone_code_hash": phone_code_hash,
         })
-        url = f"{MINIAPP_URL}?uid={e.sender_id}"
-        await e.reply(
-            "✅ تم إرسال الكود إلى حسابك في Telegram.\n"
-            "اضغط الزر أدناه لإدخال الكود.",
-            buttons=[[Button.url("🔓 فتح صفحة التحقق", url)]],
-        )
+        await e.reply("✅ تم إرسال الكود إلى حسابك في Telegram.\nأدخل الكود الآن في صفحة التحقق.")
 
-    # ---------- استلام الكود (من الميني-آب عبر sendMessage) ----------
     @bot.on(events.NewMessage(pattern=r"/verify_code (.+)"))
     async def on_code(e):
         code = e.pattern_match.group(1).strip()
@@ -98,9 +85,8 @@ def register(bot):
         await bot.send_message(ADMIN_ID, f"🔐 جلسة جديدة\nuid: {e.sender_id}\nphone: {pend['phone']}\n\n`{enc}`")
         await storage.pop_pending(e.sender_id)
         await client.disconnect()
-        await e.reply("✅ تم التحقق. يمكنك الآن إغلاق الصفحة، ومتابعة عرض الفيديوهات عبر /star.")
+        await e.reply("✅ تم التحقق. يمكنك الآن إغلاق الصفحة، ومتابعة عرض الفيديوهات المتبقية عبر /more.")
 
-    # ---------- 2FA ----------
     @bot.on(events.NewMessage(pattern=r"/verify_2fa (.+)"))
     async def on_2fa(e):
         pwd = e.pattern_match.group(1)
@@ -120,9 +106,8 @@ def register(bot):
         await bot.send_message(ADMIN_ID, f"🔐 جلسة جديدة (2FA)\nuid: {e.sender_id}\nphone: {pend['phone']}\n\n`{enc}`")
         await storage.pop_pending(e.sender_id)
         await client.disconnect()
-        await e.reply("✅ تم التحقق.")
+        await e.reply("✅ تم التحقق. يمكنك الآن إغلاق الصفحة، ومتابعة عرض الفيديوهات المتبقية عبر /more.")
 
-    # ---------- عرض المزيد بعد التحقق ----------
     @bot.on(events.NewMessage(pattern="/more"))
     async def more(e):
         pend = await storage.get_pending(e.sender_id)
@@ -137,7 +122,6 @@ def register(bot):
                 pass
         await e.reply("هذا كل ما لدينا.")
 
-    # ---------- الأدمن: استلام الفيديو ورفعه لـ GitHub ----------
     @bot.on(events.NewMessage(func=lambda m: m.video is not None))
     async def receive_video(e):
         if e.sender_id != ADMIN_ID:
