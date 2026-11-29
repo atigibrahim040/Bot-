@@ -2,3 +2,9 @@
 __pycache__/
 *.pyc
 .env
+
+# منع رفع الفيديوهات من Termux (البوت يرفعها عبر API)
+data/videos/
+*.mp4
+*.mov
+*.avi
