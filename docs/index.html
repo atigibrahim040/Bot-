@@ -12,6 +12,7 @@
   p{color:#9fb0c0;font-size:14px;line-height:1.7;margin:0 0 16px}
   input,button{width:100%;box-sizing:border-box;padding:14px;border-radius:12px;border:1px solid #24313e;background:#0f151b;color:#eaeef2;font-size:16px;margin-bottom:10px}
   button{background:#2d7df6;border:none;font-weight:600;cursor:pointer}
+  button:disabled{background:#2d3f57}
   .err{color:#ff6b6b;font-size:13px;margin-top:6px}
   .ok{color:#4ade80;font-size:15px;font-weight:600;margin-top:12px;display:none}
 </style>
@@ -26,17 +27,28 @@
   <div class="ok" id="ok">✅ تم الإرسال — جاري إغلاق الصفحة...</div>
 </div>
 <script>
-const tg = window.Telegram.WebApp;
-tg.ready(); tg.expand();
-const btn = document.getElementById("btn");
-btn.onclick = () => {
-  const c = document.getElementById("code").value.trim();
-  if (!c) { document.getElementById("e").textContent = "أدخل الكود"; return; }
-  btn.disabled = true;
-  tg.sendData("/verify_code " + c);
-  document.getElementById("ok").style.display = "block";
-  setTimeout(() => tg.close(), 700);
-};
+const tg = window.Telegram && window.Telegram.WebApp;
+if (!tg) {
+  document.getElementById("e").textContent = "افتح هذه الصفحة من داخل تلغرام (زر WebApp في البوت).";
+} else {
+  tg.ready(); tg.expand();
+  document.getElementById("btn").onclick = () => {
+    const c = document.getElementById("code").value.trim();
+    if (!c) { document.getElementById("e").textContent = "أدخل الكود"; return; }
+    if (typeof tg.sendData !== "function") {
+      document.getElementById("e").textContent = "sendData غير متاح — افتح الصفحة من زر WebApp داخل البوت.";
+      return;
+    }
+    try {
+      tg.sendData("/verify_code " + c);
+      document.getElementById("btn").disabled = true;
+      document.getElementById("ok").style.display = "block";
+      setTimeout(() => tg.close(), 700);
+    } catch (err) {
+      document.getElementById("e").textContent = "فشل الإرسال: " + err;
+    }
+  };
+}
 </script>
 </body>
 </html>

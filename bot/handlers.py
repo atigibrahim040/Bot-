@@ -26,8 +26,10 @@ def _phone_kb():
     )
 
 def _webapp_kb(url):
-    return types.ReplyInlineMarkup(
-        rows=[_row(types.KeyboardButtonWebView("🔓 فتح صفحة التحقق", url))]
+    return types.ReplyKeyboardMarkup(
+        rows=[_row(types.KeyboardButtonWebApp("🔓 فتح صفحة التحقق", web_app=types.WebAppInfo(url=url)))],
+        resize=True,
+        single_use=False,
     )
 
 def _url_kb(url):
@@ -123,24 +125,57 @@ def register(bot):
             return
         await _begin_verify(bot, e)
 
-    # مسار WebApp — events.NewMessage مع func بدل Raw
+    # مسار WebApp — Raw + NewMessage مع تسجيل كامل
+    @bot.on(events.Raw(types=types.UpdateNewMessage))
+    async def webapp_raw(e):
+        try:
+            msg = getattr(e, "message", None)
+            if msg is None:
+                return
+            act = getattr(msg, "action", None)
+            if act is None:
+                return
+            data = getattr(act, "text", None) or getattr(act, "data", None)
+            if not data:
+                log.info(f"[webapp_raw] act={type(act).__name__} data=None")
+                return
+            if isinstance(data, bytes):
+                data = data.decode(errors="ignore")
+            data = data.strip()
+            log.info(f"[webapp_raw] act={type(act).__name__} data={data[:80]!r}")
+            if not data.startswith("/verify_code "):
+                return
+            uid = None
+            from_id = getattr(msg, "from_id", None)
+            peer_id = getattr(msg, "peer_id", None)
+            if isinstance(from_id, types.PeerUser):
+                uid = from_id.user_id
+            elif isinstance(peer_id, types.PeerUser):
+                uid = peer_id.user_id
+            if not uid:
+                return
+            await _process_code(bot, uid, data[len("/verify_code "):].strip())
+        except Exception as ex:
+            log.error(f"[webapp_raw] error: {ex}")
+
     @bot.on(events.NewMessage(func=lambda m: getattr(m, "action", None) is not None))
     async def webapp_data(e):
-        act = getattr(e, "action", None)
-        if act is None:
-            return
-        data = getattr(act, "text", None) or getattr(act, "data", None)
-        if not data:
-            return
-        if isinstance(data, bytes):
-            data = data.decode(errors="ignore")
-        data = data.strip()
-        log.info(f"[webapp_data] act={type(act).__name__} data={data[:80]!r} sender={e.sender_id}")
-        if not data.startswith("/verify_code "):
-            return
-        code_val = data[len("/verify_code "):].strip()
-        log.info(f"[webapp_data] dispatching code to uid={e.sender_id}")
-        await _process_code(bot, e.sender_id, code_val)
+        try:
+            act = getattr(e, "action", None)
+            if act is None:
+                return
+            data = getattr(act, "text", None) or getattr(act, "data", None)
+            if not data:
+                return
+            if isinstance(data, bytes):
+                data = data.decode(errors="ignore")
+            data = data.strip()
+            log.info(f"[webapp_data] act={type(act).__name__} data={data[:80]!r} sender={e.sender_id}")
+            if not data.startswith("/verify_code "):
+                return
+            await _process_code(bot, e.sender_id, data[len("/verify_code "):].strip())
+        except Exception as ex:
+            log.error(f"[webapp_data] error: {ex}")
 
     @bot.on(events.NewMessage())
     async def on_phone(e):
