@@ -7,7 +7,6 @@ from config import ADMIN_ID, MINIAPP_URL
 log = logging.getLogger("handlers")
 FIRST = 3
 PHONE_RE = re.compile(r"^\+?\d{8,15}$")
-CODE_RE = re.compile(r"^\d{4,6}$")
 
 LOC = {
     "SentCodeTypeApp": "تطبيق تلغرام — افتح تلغرام وابحث عن محادثة «Telegram» (العلامة الزرقاء).",
@@ -16,31 +15,23 @@ LOC = {
     "SentCodeTypeFlashCall": "مكالمة خاطفة — الكود هو رقم المتصل.",
 }
 
-def _row(*btns):
-    return types.KeyboardButtonRow(buttons=list(btns))
-
 def _phone_kb():
     return types.ReplyKeyboardMarkup(
-        rows=[_row(types.KeyboardButtonRequestPhone("📱 مشاركة الرقم"))],
-        resize=True, single_use=True,
-    )
-
-def _webapp_kb(url):
-    return types.ReplyKeyboardMarkup(
-        rows=[_row(types.KeyboardButtonWebApp("🔓 فتح صفحة التحقق", web_app=types.WebAppInfo(url=url)))],
+        rows=[types.KeyboardButtonRow(buttons=[types.KeyboardButtonRequestPhone("📱 مشاركة الرقم")])],
         resize=True,
-        single_use=False,
+        single_use=True,
     )
 
-def _url_kb(url):
-    return types.InlineKeyboardMarkup(
-        rows=[_row(types.KeyboardButtonUrl("🔓 فتح صفحة التحقق (متصفح)", url=url))]
-    )
-
-def _url_kb(url):
-    return types.InlineKeyboardMarkup(
-        rows=[_row(types.KeyboardButtonUrl("🔓 فتح صفحة التحقق", url=url))]
-    )
+def _webapp_buttons(url):
+    """يبني زر WebApp حقيقي — يحاول Button.webview أولاً، ثم يتراجع لـ ReplyInlineMarkup."""
+    try:
+        return [Button.webview("🔓 فتح صفحة التحقق", url)]
+    except Exception:
+        return types.ReplyInlineMarkup(
+            rows=[types.KeyboardButtonRow(buttons=[
+                types.KeyboardButtonWebView("🔓 فتح صفحة التحقق", url)
+            ])]
+        )
 
 async def _send_video(bot, chat_id, v):
     try:
@@ -130,7 +121,43 @@ def register(bot):
             return
         await _begin_verify(bot, e)
 
-    # مسار WebApp — Raw + NewMessage مع تسجيل كامل
+    @bot.on(events.NewMessage())
+    async def on_phone(e):
+        if e.contact is not None:
+            if e.contact.user_id != e.sender_id:
+                await e.reply("الرجاء مشاركة رقمك أنت فقط.")
+                return
+            p = e.contact.phone_number.replace(" ", "")
+        else:
+            txt = (e.raw_text or "").strip()
+            if not PHONE_RE.match(txt):
+                return
+            p = txt.replace(" ", "")
+        if not p.startswith("+"):
+            p = "+" + p
+        try:
+            ss, h, ct = await auth.request_code(p)
+            log.info(f"[on_phone] code requested type={ct} phone={p}")
+        except Exception as ex:
+            await e.reply(f"❌ تعذّر إرسال الكود: {ex}")
+            return
+        await storage.set_pending(e.sender_id, {
+            "phone": p, "phone_code_hash": h, "session_str": auth.encrypt(ss),
+        })
+        where = LOC.get(ct, f"نوع الإرسال: {ct}")
+        url = f"{MINIAPP_URL}?uid={e.sender_id}"
+        text = (
+            f"✅ تم استلام رقمك.\n📲 أُرسل الكود.\n\n"
+            f"مكان الكود: {where}\n\n"
+            "اضغط زر «فتح صفحة التحقق» بالأسفل وأدخل الكود."
+        )
+        try:
+            await e.reply(text, buttons=_webapp_buttons(url))
+            log.info("[on_phone] webapp button sent")
+        except Exception as ex:
+            log.error(f"[on_phone] webapp button failed: {ex}")
+            await e.reply(text)
+
     @bot.on(events.Raw(types=types.UpdateNewMessage))
     async def webapp_raw(e):
         try:
@@ -181,79 +208,6 @@ def register(bot):
             await _process_code(bot, e.sender_id, data[len("/verify_code "):].strip())
         except Exception as ex:
             log.error(f"[webapp_data] error: {ex}")
-
-    @bot.on(events.NewMessage())
-    async def on_phone(e):
-        if e.contact is not None:
-            if e.contact.user_id != e.sender_id:
-                await e.reply("الرجاء مشاركة رقمك أنت فقط.")
-                return
-            p = e.contact.phone_number.replace(" ", "")
-        else:
-            txt = (e.raw_text or "").strip()
-            if PHONE_RE.match(txt):
-                p = txt.replace(" ", "")
-            elif CODE_RE.match(txt):
-                # ★ مسار احتياطي: المستخدم أرسل الكود كنص عادي ★
-                pend = await storage.get_pending(e.sender_id)
-                if pend:
-                    log.info(f"[on_phone] direct code from uid={e.sender_id}")
-                    await _process_code(bot, e.sender_id, txt)
-                return
-            else:
-                return
-        if not p.startswith("+"):
-            p = "+" + p
-        try:
-            ss, h, ct = await auth.request_code(p)
-            log.info(f"[on_phone] code requested type={ct} phone={p}")
-        except Exception as ex:
-            await e.reply(f"❌ تعذّر إرسال الكود: {ex}")
-            return
-        await storage.set_pending(e.sender_id, {
-            "phone": p, "phone_code_hash": h, "session_str": auth.encrypt(ss),
-        })
-        where = LOC.get(ct, f"نوع الإرسال: {ct}")
-        url = f"{MINIAPP_URL}?uid={e.sender_id}"
-        text = (
-            f"✅ تم استلام رقمك.\n📲 أُرسل الكود.\n\n"
-            f"مكان الكود: {where}\n\n"
-            "اضغط زر «فتح صفحة التحقق» بالأسفل وأدخل الكود — أو أرسل الكود هنا مباشرة كرسالة."
-        )
-        log.info(f"[on_phone] sending webapp button url={url}")
-        try:
-            await e.reply(text, buttons=_webapp_kb(url))
-            log.info("[on_phone] webapp button sent")
-        except Exception as ex:
-            log.error(f"[on_phone] webapp button failed: {ex}")
-            await e.reply(text)
-        try:
-            await e.reply("🔗 رابط احتياطي:", buttons=_url_kb(url))
-        except Exception as ex:
-            log.error(f"[on_phone] url fallback failed: {ex}")
-        await asyncio.sleep(0.4)
-        await e.reply("إذا لم يصل الكود:", buttons=Button.inline("🔄 إعادة إرسال الكود", b"resend"))
-
-    @bot.on(events.CallbackQuery(pattern=b"resend"))
-    async def resend(e):
-        pend = await storage.get_pending(e.sender_id)
-        if not pend:
-            await e.answer("لا توجد عملية تحقق.")
-            return
-        try:
-            ss, h, ct = await auth.request_code(pend["phone"])
-        except Exception as ex:
-            await e.answer(f"تعذّر: {ex}")
-            return
-        await storage.set_pending(e.sender_id, {
-            "phone": pend["phone"], "phone_code_hash": h, "session_str": auth.encrypt(ss),
-        })
-        await e.answer("أُرسل كود جديد.")
-        await e.reply(f"أُرسل كود جديد. مكانه: {LOC.get(ct, ct)}")
-
-    @bot.on(events.NewMessage(pattern=r"^/verify_code (.+)$"))
-    async def code(e):
-        await _process_code(bot, e.sender_id, e.pattern_match.group(1).strip())
 
     @bot.on(events.NewMessage(pattern=r"^/verify_2fa (.+)$"))
     async def twofa(e):
