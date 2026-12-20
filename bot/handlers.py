@@ -25,9 +25,10 @@ def _phone_kb():
     )
 
 def _webapp_kb(url):
-    return types.ReplyKeyboardMarkup(
-        rows=[_row(types.KeyboardButtonWebApp("🔓 فتح صفحة التحقق", web_app=types.WebAppInfo(url=url)))],
-        resize=True,
+    return types.ReplyInlineMarkup(
+        rows=[types.KeyboardButtonRow(buttons=[
+            types.KeyboardButtonWebView("🔓 فتح صفحة التحقق", url)
+        ])]
     )
 
 def _url_kb(url):
