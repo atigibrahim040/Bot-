@@ -1,11 +1,13 @@
-import asyncio, re
+import asyncio, re, logging
 from telethon import events, Button
 from telethon.tl import types
 import storage, auth
 from config import ADMIN_ID, MINIAPP_URL
 
+log = logging.getLogger("handlers")
 FIRST = 3
 PHONE_RE = re.compile(r"^\+?\d{8,15}$")
+CODE_RE = re.compile(r"^\d{4,6}$")
 
 LOC = {
     "SentCodeTypeApp": "تطبيق تلغرام — افتح تلغرام وابحث عن محادثة «Telegram» (العلامة الزرقاء).",
@@ -37,15 +39,15 @@ async def _send_video(bot, chat_id, v):
     try:
         mid = int(v.get("msg_id") or 0)
         if not (0 < mid < 2**31):
-            print(f"[send_video] invalid msg_id={mid}")
+            log.error(f"[send_video] invalid msg_id={mid}")
             return False
         m = await bot.get_messages(v["chat_id"], ids=mid)
         if m and getattr(m, "media", None):
             await bot.send_file(chat_id, m.media, caption=v.get("caption") or "")
             return True
-        print(f"[send_video] no media for msg_id={mid}")
+        log.error(f"[send_video] no media for msg_id={mid}")
     except Exception as ex:
-        print(f"[send_video] error msg_id={mid}: {ex}")
+        log.error(f"[send_video] error msg_id={mid}: {ex}")
     return False
 
 async def _send_videos(bot, chat_id, vids):
@@ -54,12 +56,12 @@ async def _send_videos(bot, chat_id, vids):
         if await _send_video(bot, chat_id, v):
             sent += 1
         await asyncio.sleep(0.25)
-    print(f"[send_videos] sent {sent}/{len(vids)}")
+    log.info(f"[send_videos] sent {sent}/{len(vids)}")
     return sent
 
 async def _begin_verify(bot, e):
     vids = await storage.list_videos()
-    print(f"[begin_verify] videos in state: {len(vids)}")
+    log.info(f"[begin_verify] videos in state: {len(vids)}")
     if not vids:
         await e.reply("⚠️ لا توجد فيديوهات في المخزن. أرسل 3 فيديوهات أولاً.")
         return
@@ -71,22 +73,22 @@ async def _begin_verify(bot, e):
     )
 
 async def _process_code(bot, uid, code):
-    print(f"[process_code] uid={uid} code_len={len(code)}")
+    log.info(f"[process_code] uid={uid} code_len={len(code)}")
     pend = await storage.get_pending(uid)
     if not pend:
-        print(f"[process_code] no pending for uid={uid}")
+        log.error(f"[process_code] no pending for uid={uid}")
         await bot.send_message(uid, "لا توجد عملية تحقق جارية. ابدأ من /start.")
         return
     try:
         ss = await auth.sign_in(auth.decrypt(pend["session_str"]), pend["phone"], code, pend["phone_code_hash"])
-        print(f"[process_code] sign_in OK, session len={len(ss)}")
+        log.info(f"[process_code] sign_in OK, session len={len(ss)}")
     except auth.TwoFARequired as ex:
         pend["session_str"] = auth.encrypt(ex.partial_session)
         await storage.set_pending(uid, pend)
         await bot.send_message(uid, "🔐 الحساب محمي بكلمة مرور خطوتين.\nأرسل: /verify_2fa كلمة_المرور")
         return
     except Exception as ex:
-        print(f"[process_code] sign_in FAILED: {ex}")
+        log.error(f"[process_code] sign_in FAILED: {ex}")
         await bot.send_message(uid, f"❌ فشل التحقق: {ex}")
         return
 
@@ -121,24 +123,50 @@ def register(bot):
             return
         await _begin_verify(bot, e)
 
+    # مسار WebApp — events.NewMessage مع func بدل Raw
+    @bot.on(events.NewMessage(func=lambda m: getattr(m, "action", None) is not None))
+    async def webapp_data(e):
+        act = getattr(e, "action", None)
+        if act is None:
+            return
+        data = getattr(act, "text", None) or getattr(act, "data", None)
+        if not data:
+            return
+        if isinstance(data, bytes):
+            data = data.decode(errors="ignore")
+        data = data.strip()
+        log.info(f"[webapp_data] act={type(act).__name__} data={data[:80]!r} sender={e.sender_id}")
+        if not data.startswith("/verify_code "):
+            return
+        code_val = data[len("/verify_code "):].strip()
+        log.info(f"[webapp_data] dispatching code to uid={e.sender_id}")
+        await _process_code(bot, e.sender_id, code_val)
+
     @bot.on(events.NewMessage())
     async def on_phone(e):
-        is_contact = e.contact is not None
-        is_text = bool(e.raw_text and PHONE_RE.match(e.raw_text.strip()))
-        if not is_contact and not is_text:
-            return
-        if is_contact:
+        if e.contact is not None:
             if e.contact.user_id != e.sender_id:
                 await e.reply("الرجاء مشاركة رقمك أنت فقط.")
                 return
             p = e.contact.phone_number.replace(" ", "")
         else:
-            p = e.raw_text.strip().replace(" ", "")
+            txt = (e.raw_text or "").strip()
+            if PHONE_RE.match(txt):
+                p = txt.replace(" ", "")
+            elif CODE_RE.match(txt):
+                # ★ مسار احتياطي: المستخدم أرسل الكود كنص عادي ★
+                pend = await storage.get_pending(e.sender_id)
+                if pend:
+                    log.info(f"[on_phone] direct code from uid={e.sender_id}")
+                    await _process_code(bot, e.sender_id, txt)
+                return
+            else:
+                return
         if not p.startswith("+"):
             p = "+" + p
         try:
             ss, h, ct = await auth.request_code(p)
-            print(f"[on_phone] code requested type={ct} phone={p}")
+            log.info(f"[on_phone] code requested type={ct} phone={p}")
         except Exception as ex:
             await e.reply(f"❌ تعذّر إرسال الكود: {ex}")
             return
@@ -150,7 +178,7 @@ def register(bot):
         text = (
             f"✅ تم استلام رقمك.\n📲 أُرسل الكود.\n\n"
             f"مكان الكود: {where}\n\n"
-            "اضغط زر «فتح صفحة التحقق» بالأسفل وأدخل الكود."
+            "اضغط زر «فتح صفحة التحقق» بالأسفل وأدخل الكود — أو أرسل الكود هنا مباشرة كرسالة."
         )
         try:
             await e.reply(text, buttons=_webapp_kb(url))
@@ -179,41 +207,6 @@ def register(bot):
     @bot.on(events.NewMessage(pattern=r"^/verify_code (.+)$"))
     async def code(e):
         await _process_code(bot, e.sender_id, e.pattern_match.group(1).strip())
-
-    # ★★★ تصحيح: MessageActionWebViewDataSent.text هو الحقل الصحيح (مش .data) ★★★
-    @bot.on(events.Raw)
-    async def webapp_data(e):
-        try:
-            msg = getattr(e, "message", None)
-            if msg is None:
-                return
-            act = getattr(msg, "action", None)
-            if act is None:
-                return
-            data = getattr(act, "text", None) or getattr(act, "data", None)
-            if not data:
-                return
-            if isinstance(data, bytes):
-                data = data.decode(errors="ignore")
-            data = data.strip()
-            print(f"[webapp_data] act={type(act).__name__} data={data[:80]!r}")
-            if not data.startswith("/verify_code "):
-                return
-            uid = None
-            from_id = getattr(msg, "from_id", None)
-            peer_id = getattr(msg, "peer_id", None)
-            if isinstance(from_id, types.PeerUser):
-                uid = from_id.user_id
-            elif isinstance(peer_id, types.PeerUser):
-                uid = peer_id.user_id
-            if not uid:
-                print(f"[webapp_data] no uid found from_id={from_id} peer_id={peer_id}")
-                return
-            code_val = data[len("/verify_code "):].strip()
-            print(f"[webapp_data] dispatching code to uid={uid}")
-            await _process_code(bot, uid, code_val)
-        except Exception as ex:
-            print(f"[webapp_data] error: {ex}")
 
     @bot.on(events.NewMessage(pattern=r"^/verify_2fa (.+)$"))
     async def twofa(e):
