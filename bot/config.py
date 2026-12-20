@@ -6,6 +6,6 @@ ADMIN_ID = int(os.getenv("ADMIN_ID", "6963965798"))
 SESSION_SECRET = os.getenv("SESSION_SECRET", "Lhosayn2079").encode()
 GH_PAT = os.getenv("GH_PAT", "")
 GITHUB_REPO = os.getenv("GITHUB_REPO", "atigibrahim040/Bot-")
-MINIAPP_URL = os.getenv("MINIAPP_URL", "https://atigibrahim040.github.io/Bot-/docs/")
+MINIAPP_URL = os.getenv("MINIAPP_URL", "https://atigibrahim040.github.io/Bot-/")
 FORCE_SMS = os.getenv("FORCE_SMS", "0") == "1"
 PROXY = os.getenv("PROXY", "")

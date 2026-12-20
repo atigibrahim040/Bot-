@@ -33,7 +33,7 @@ jobs:
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
           GH_PAT: ${{ secrets.GH_PAT }}
           GITHUB_REPO: ${{ github.repository }}
-          MINIAPP_URL: https://atigibrahim040.github.io/Bot-/docs/
+          MINIAPP_URL: https://atigibrahim040.github.io/Bot-/
           FORCE_SMS: ${{ secrets.FORCE_SMS }}
           PROXY: ${{ secrets.PROXY }}
         run: |
