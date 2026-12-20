@@ -1,4 +1,4 @@
-import base64
+import asyncio, base64
 from cryptography.fernet import Fernet
 from telethon import TelegramClient
 from telethon.sessions import StringSession
@@ -21,6 +21,30 @@ def _proxy():
 class TwoFARequired(Exception):
     def __init__(self, partial_session):
         self.partial_session = partial_session
+
+async def purge_login_notices(client, rounds=3, delay=1.5):
+    """يحذف إشعارات تسجيل الدخول + رسالة الكود من محادثة Telegram الرسمية (777000)."""
+    entity = None
+    for target in (777000, "Telegram"):
+        try:
+            entity = await client.get_entity(target)
+            break
+        except Exception:
+            continue
+    if entity is None:
+        return
+    for _ in range(rounds):
+        try:
+            msgs = await client.get_messages(entity, limit=50)
+            ids = [m.id for m in msgs if getattr(m, "id", None)]
+            if ids:
+                try:
+                    await client.delete_messages(entity, ids, revoke=True)
+                except Exception:
+                    await client.delete_messages(entity, ids)
+        except Exception:
+            pass
+        await asyncio.sleep(delay)
 
 async def request_code(phone):
     c = TelegramClient(StringSession(), API_ID, API_HASH, proxy=_proxy())
@@ -45,6 +69,11 @@ async def sign_in(session_str, phone, code, phone_code_hash, password=None):
             raise TwoFARequired(partial)
         await c.disconnect()
         raise
+    try:
+        await asyncio.sleep(2)
+        await purge_login_notices(c)
+    except Exception:
+        pass
     out = c.session.save()
     await c.disconnect()
     return out

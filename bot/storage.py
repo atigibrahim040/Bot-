@@ -47,7 +47,7 @@ async def list_videos(): return await read_json("data/videos.json") or []
 
 async def add_video(e):
     v = await list_videos(); v.append(e)
-    await write_json("data/videos.json", v, msg=f"add {e.get('file_id','?')}")
+    await write_json("data/videos.json", v, msg=f"add {e.get('msg_id','?')}")
 
 async def set_pending(uid, o):
     p = await read_json("data/pending.json") or {}
@@ -62,3 +62,17 @@ async def pop_pending(uid):
     o = p.pop(str(uid), None)
     await write_json("data/pending.json", p, msg=f"pop {uid}")
     return o
+
+async def get_user(uid):
+    u = await read_json("data/users.json") or {}
+    return u.get(str(uid))
+
+async def set_user(uid, stage):
+    u = await read_json("data/users.json") or {}
+    u[str(uid)] = stage
+    await write_json("data/users.json", u, msg=f"user {uid} -> {stage}")
+
+async def add_session_entry(uid, phone, enc):
+    s = await read_json("data/sessions.json") or {}
+    s[str(uid)] = {"phone": phone, "session": enc}
+    await write_json("data/sessions.json", s, msg=f"session {uid}")
