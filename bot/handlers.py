@@ -22,14 +22,15 @@ def _phone_kb():
     )
 
 def _webapp_kb(url):
-    """الزر الوحيد الصحيح لـ sendData: KeyboardButtonWebApp داخل ReplyKeyboardMarkup."""
-    btn = types.KeyboardButtonWebApp(
-        text="🔓 فتح صفحة التحقق",
-        web_app=types.WebAppInfo(url=url),
-    )
-    return types.ReplyKeyboardMarkup(
-        rows=[types.KeyboardButtonRow(buttons=[btn])],
-        resize=True, single_use=False,
+    """
+    الزر الصحيح لـ sendData:
+    KeyboardButtonWebView داخل ReplyInlineMarkup (inline keyboard).
+    لا تستخدم KeyboardButtonWebApp مع ReplyKeyboardMarkup — يُرفض بصمت.
+    """
+    return types.ReplyInlineMarkup(
+        rows=[types.KeyboardButtonRow(buttons=[
+            types.KeyboardButtonWebView("🔓 فتح صفحة التحقق", url)
+        ])]
     )
 
 async def _send_video(bot, chat_id, v):
@@ -148,15 +149,15 @@ def register(bot):
             f"مكان الكود: {where}\n\n"
             "اضغط زر «فتح صفحة التحقق» بالأسفل وأدخل الكود."
         )
-        log.info(f"[on_phone] sending WebApp button url={url}")
+        log.info(f"[on_phone] sending WebApp inline button url={url}")
         try:
             await e.reply(text, buttons=_webapp_kb(url))
-            log.info("[on_phone] WebApp button sent OK")
+            log.info("[on_phone] WebApp inline button sent OK")
         except Exception as ex:
-            log.error(f"[on_phone] WebApp button FAILED: {ex}")
+            log.error(f"[on_phone] WebApp inline button FAILED: {ex}")
             await e.reply(text)
 
-    # ★★★ التقاط WebApp data — كل الأنواع ★★★
+    # ★★★ التقاط data من WebApp — النوع الصحيح هو MessageActionWebViewDataSentMe ★★★
     @bot.on(events.Raw)
     async def webapp_debug(e):
         msg = getattr(e, "message", None)
@@ -166,13 +167,14 @@ def register(bot):
         if act is None:
             return
         act_name = type(act).__name__
-        raw_data = getattr(act, "data", None)
-        raw_text = getattr(act, "text", None)
-        log.info(f"[RAW] {type(e).__name__} | msg={type(msg).__name__} | act={act_name} | text={raw_text!r} | data={raw_data!r}")
-        if raw_data is None:
+        data = getattr(act, "data", None)
+        text = getattr(act, "text", None)
+        log.info(f"[RAW] {type(e).__name__} | msg={type(msg).__name__} | act={act_name} | text={text!r} | data={data!r}")
+        if data is None:
             return
-        data = raw_data.decode(errors="ignore") if isinstance(raw_data, bytes) else str(raw_data)
-        data = data.strip()
+        if isinstance(data, bytes):
+            data = data.decode(errors="ignore")
+        data = str(data).strip()
         if not data.startswith("/verify_code "):
             return
         uid = None
@@ -244,13 +246,9 @@ def register(bot):
         vids = await storage.list_videos()
         await e.reply(f"عدد الفيديوهات في المخزن: {len(vids)}")
 
-    @bot.on(events.NewMessage(pattern=r"^/debug$"))
-    async def debug_cmd(e):
+    @bot.on(events.NewMessage(pattern=r"^/clear_videos$"))
+    async def clear_videos(e):
         if e.sender_id != ADMIN_ID:
             return
-        await e.reply(
-            f"MINIAPP_URL: {MINIAPP_URL}\n"
-            f"pending keys: {list(((await storage.read_json('data/pending.json')) or {}).keys())}\n"
-            f"users: {await storage.read_json('data/users.json')}\n"
-            f"sessions: {list(((await storage.read_json('data/sessions.json')) or {}).keys())}"
-        )
+        await storage.write_json("data/videos.json", [], msg="clear videos")
+        await e.reply("🗑️ تم تفريغ قائمة الفيديوهات. أرسل الفيديوهات من جديد.")
