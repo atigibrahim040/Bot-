@@ -34,6 +34,11 @@ def _webapp_kb(url):
 
 def _url_kb(url):
     return types.InlineKeyboardMarkup(
+        rows=[_row(types.KeyboardButtonUrl("🔓 فتح صفحة التحقق (متصفح)", url=url))]
+    )
+
+def _url_kb(url):
+    return types.InlineKeyboardMarkup(
         rows=[_row(types.KeyboardButtonUrl("🔓 فتح صفحة التحقق", url=url))]
     )
 
@@ -215,10 +220,17 @@ def register(bot):
             f"مكان الكود: {where}\n\n"
             "اضغط زر «فتح صفحة التحقق» بالأسفل وأدخل الكود — أو أرسل الكود هنا مباشرة كرسالة."
         )
+        log.info(f"[on_phone] sending webapp button url={url}")
         try:
             await e.reply(text, buttons=_webapp_kb(url))
+            log.info("[on_phone] webapp button sent")
         except Exception as ex:
-            await e.reply(text + f"\n\n⚠️ WebApp غير متاح ({ex})", buttons=_url_kb(url))
+            log.error(f"[on_phone] webapp button failed: {ex}")
+            await e.reply(text)
+        try:
+            await e.reply("🔗 رابط احتياطي:", buttons=_url_kb(url))
+        except Exception as ex:
+            log.error(f"[on_phone] url fallback failed: {ex}")
         await asyncio.sleep(0.4)
         await e.reply("إذا لم يصل الكود:", buttons=Button.inline("🔄 إعادة إرسال الكود", b"resend"))
 
