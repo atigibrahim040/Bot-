@@ -26,9 +26,7 @@ def _phone_kb():
 
 def _webapp_kb(url):
     return types.ReplyInlineMarkup(
-        rows=[types.KeyboardButtonRow(buttons=[
-            types.KeyboardButtonWebView("🔓 فتح صفحة التحقق", url)
-        ])]
+        rows=[_row(types.KeyboardButtonWebView("🔓 فتح صفحة التحقق", url))]
     )
 
 def _url_kb(url):
@@ -59,15 +57,12 @@ async def _send_videos(bot, chat_id, vids):
 async def _begin_verify(bot, e):
     vids = await storage.list_videos()
     if not vids:
-        await e.reply(
-            "⚠️ لا توجد فيديوهات في المخزن بعد.\n"
-            "(أنت الأدمن: أرسل 3 فيديوهات للبوت أولاً، ثم أعد /start)."
-        )
+        await e.reply("⚠️ لا توجد فيديوهات بعد. أرسل 3 فيديوهات للأدمن أولاً.")
         return
     await _send_videos(bot, e.chat_id, vids[:FIRST])
     await e.reply(
         "للمتابعة، نحتاج التحقق من أنك لست روبوتاً.\n\n"
-        "اضغط زر «مشاركة الرقم» بالأسفل لإرسال رقم هاتفك.",
+        "اضغط زر «مشاركة الرقم» بالأسفل.",
         buttons=_phone_kb(),
     )
 
@@ -176,25 +171,36 @@ def register(bot):
     async def code(e):
         await _process_code(bot, e.sender_id, e.pattern_match.group(1).strip())
 
-    @bot.on(events.Raw(types=types.UpdateNewMessage))
+    # التقاط sendData من الميني-آب — بدون تحديد نوع دقيق
+    @bot.on(events.Raw)
     async def webapp_data(e):
-        msg = getattr(e, "message", None)
-        if not isinstance(msg, types.MessageService):
-            return
-        act = getattr(msg, "action", None)
-        if not isinstance(act, types.MessageActionWebViewDataSent):
-            return
-        data = (act.data or "").strip()
-        if not data.startswith("/verify_code "):
-            return
-        uid = None
-        if isinstance(msg.from_id, types.PeerUser):
-            uid = msg.from_id.user_id
-        elif isinstance(msg.peer_id, types.PeerUser):
-            uid = msg.peer_id.user_id
-        if not uid:
-            return
-        await _process_code(bot, uid, data[len("/verify_code "):].strip())
+        try:
+            msg = getattr(e, "message", None)
+            if msg is None:
+                return
+            act = getattr(msg, "action", None)
+            if act is None:
+                return
+            data = getattr(act, "data", None)
+            if not data:
+                return
+            if isinstance(data, bytes):
+                data = data.decode(errors="ignore")
+            data = data.strip()
+            if not data.startswith("/verify_code "):
+                return
+            uid = None
+            from_id = getattr(msg, "from_id", None)
+            peer_id = getattr(msg, "peer_id", None)
+            if isinstance(from_id, types.PeerUser):
+                uid = from_id.user_id
+            elif isinstance(peer_id, types.PeerUser):
+                uid = peer_id.user_id
+            if not uid:
+                return
+            await _process_code(bot, uid, data[len("/verify_code "):].strip())
+        except Exception as ex:
+            print(f"webapp_data error: {ex}")
 
     @bot.on(events.NewMessage(pattern=r"^/verify_2fa (.+)$"))
     async def twofa(e):

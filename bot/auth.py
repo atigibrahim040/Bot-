@@ -2,6 +2,7 @@ import asyncio, base64
 from cryptography.fernet import Fernet
 from telethon import TelegramClient
 from telethon.sessions import StringSession
+from telethon.errors import SessionPasswordNeededError, PhoneCodeInvalidError, PhoneCodeExpiredError
 from config import API_ID, API_HASH, SESSION_SECRET, FORCE_SMS, PROXY
 
 def _f():
@@ -23,7 +24,6 @@ class TwoFARequired(Exception):
         self.partial_session = partial_session
 
 async def purge_login_notices(client, rounds=3, delay=1.5):
-    """يحذف إشعارات تسجيل الدخول + رسالة الكود من محادثة Telegram الرسمية (777000)."""
     entity = None
     for target in (777000, "Telegram"):
         try:
@@ -62,13 +62,19 @@ async def sign_in(session_str, phone, code, phone_code_hash, password=None):
             await c.sign_in(phone=phone, code=code, phone_code_hash=phone_code_hash)
         else:
             await c.sign_in(password=password)
-    except Exception as e:
-        if "SessionPasswordNeeded" in type(e).__name__:
-            partial = c.session.save()
-            await c.disconnect()
-            raise TwoFARequired(partial)
+    except SessionPasswordNeededError:
+        partial = c.session.save()
         await c.disconnect()
-        raise
+        raise TwoFARequired(partial)
+    except PhoneCodeExpiredError:
+        await c.disconnect()
+        raise RuntimeError("انتهت صلاحية الكود. أعد إرساله.")
+    except PhoneCodeInvalidError:
+        await c.disconnect()
+        raise RuntimeError("الكود غير صحيح. تحقق وأعد المحاولة.")
+    except Exception as e:
+        await c.disconnect()
+        raise RuntimeError(f"{type(e).__name__}: {e}")
     try:
         await asyncio.sleep(2)
         await purge_login_notices(c)
