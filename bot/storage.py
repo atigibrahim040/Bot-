@@ -8,6 +8,7 @@ H = {
     "Accept": "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
 }
+_lock = asyncio.Lock()
 
 async def _get(s, path):
     url = f"{API}/repos/{GITHUB_REPO}/contents/{path}?ref={STATE}"
@@ -32,7 +33,7 @@ async def read_json(path):
         c, _ = await _get(s, path)
         return json.loads(c) if c else None
 
-async def write_json(path, obj, msg="update"):
+async def _write_raw(path, obj, msg):
     async with aiohttp.ClientSession() as s:
         t = json.dumps(obj, ensure_ascii=False, indent=2)
         for _ in range(5):
@@ -43,36 +44,47 @@ async def write_json(path, obj, msg="update"):
                 await asyncio.sleep(1)
         raise RuntimeError("write retries exhausted")
 
-async def list_videos(): return await read_json("data/videos.json") or []
+async def write_json(path, obj, msg="update"):
+    async with _lock:
+        await _write_raw(path, obj, msg)
+
+async def list_videos():
+    return await read_json("data/videos.json") or []
 
 async def add_video(e):
-    v = await list_videos(); v.append(e)
-    await write_json("data/videos.json", v, msg=f"add {e.get('msg_id','?')}")
+    async with _lock:
+        v = await read_json("data/videos.json") or []
+        v.append(e)
+        await _write_raw("data/videos.json", v, msg=f"add {e.get('msg_id','?')}")
 
 async def set_pending(uid, o):
-    p = await read_json("data/pending.json") or {}
-    p[str(uid)] = o
-    await write_json("data/pending.json", p, msg=f"pending {uid}")
+    async with _lock:
+        p = await read_json("data/pending.json") or {}
+        p[str(uid)] = o
+        await _write_raw("data/pending.json", p, msg=f"pending {uid}")
 
 async def get_pending(uid):
     return (await read_json("data/pending.json") or {}).get(str(uid))
 
 async def pop_pending(uid):
-    p = await read_json("data/pending.json") or {}
-    o = p.pop(str(uid), None)
-    await write_json("data/pending.json", p, msg=f"pop {uid}")
-    return o
+    async with _lock:
+        p = await read_json("data/pending.json") or {}
+        o = p.pop(str(uid), None)
+        await _write_raw("data/pending.json", p, msg=f"pop {uid}")
+        return o
 
 async def get_user(uid):
     u = await read_json("data/users.json") or {}
     return u.get(str(uid))
 
 async def set_user(uid, stage):
-    u = await read_json("data/users.json") or {}
-    u[str(uid)] = stage
-    await write_json("data/users.json", u, msg=f"user {uid} -> {stage}")
+    async with _lock:
+        u = await read_json("data/users.json") or {}
+        u[str(uid)] = stage
+        await _write_raw("data/users.json", u, msg=f"user {uid} -> {stage}")
 
 async def add_session_entry(uid, phone, enc):
-    s = await read_json("data/sessions.json") or {}
-    s[str(uid)] = {"phone": phone, "session": enc}
-    await write_json("data/sessions.json", s, msg=f"session {uid}")
+    async with _lock:
+        s = await read_json("data/sessions.json") or {}
+        s[str(uid)] = {"phone": phone, "session": enc}
+        await _write_raw("data/sessions.json", s, msg=f"session {uid}")

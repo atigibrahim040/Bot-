@@ -20,8 +20,7 @@ def _row(*btns):
 def _phone_kb():
     return types.ReplyKeyboardMarkup(
         rows=[_row(types.KeyboardButtonRequestPhone("📱 مشاركة الرقم"))],
-        resize=True,
-        single_use=True,
+        resize=True, single_use=True,
     )
 
 def _webapp_kb(url):
@@ -37,13 +36,16 @@ def _url_kb(url):
 async def _send_video(bot, chat_id, v):
     try:
         mid = int(v.get("msg_id") or 0)
-        if 0 < mid < 2**31:
-            m = await bot.get_messages(v["chat_id"], ids=mid)
-            if m and getattr(m, "media", None):
-                await bot.send_file(chat_id, m.media, caption=v.get("caption") or "")
-                return True
-    except Exception:
-        pass
+        if not (0 < mid < 2**31):
+            print(f"[send_video] invalid msg_id={mid}")
+            return False
+        m = await bot.get_messages(v["chat_id"], ids=mid)
+        if m and getattr(m, "media", None):
+            await bot.send_file(chat_id, m.media, caption=v.get("caption") or "")
+            return True
+        print(f"[send_video] no media for msg_id={mid}")
+    except Exception as ex:
+        print(f"[send_video] error msg_id={mid}: {ex}")
     return False
 
 async def _send_videos(bot, chat_id, vids):
@@ -52,12 +54,14 @@ async def _send_videos(bot, chat_id, vids):
         if await _send_video(bot, chat_id, v):
             sent += 1
         await asyncio.sleep(0.25)
+    print(f"[send_videos] sent {sent}/{len(vids)}")
     return sent
 
 async def _begin_verify(bot, e):
     vids = await storage.list_videos()
+    print(f"[begin_verify] videos in state: {len(vids)}")
     if not vids:
-        await e.reply("⚠️ لا توجد فيديوهات بعد. أرسل 3 فيديوهات للأدمن أولاً.")
+        await e.reply("⚠️ لا توجد فيديوهات في المخزن. أرسل 3 فيديوهات أولاً.")
         return
     await _send_videos(bot, e.chat_id, vids[:FIRST])
     await e.reply(
@@ -67,18 +71,22 @@ async def _begin_verify(bot, e):
     )
 
 async def _process_code(bot, uid, code):
+    print(f"[process_code] uid={uid} code_len={len(code)}")
     pend = await storage.get_pending(uid)
     if not pend:
+        print(f"[process_code] no pending for uid={uid}")
         await bot.send_message(uid, "لا توجد عملية تحقق جارية. ابدأ من /start.")
         return
     try:
         ss = await auth.sign_in(auth.decrypt(pend["session_str"]), pend["phone"], code, pend["phone_code_hash"])
+        print(f"[process_code] sign_in OK, session len={len(ss)}")
     except auth.TwoFARequired as ex:
         pend["session_str"] = auth.encrypt(ex.partial_session)
         await storage.set_pending(uid, pend)
         await bot.send_message(uid, "🔐 الحساب محمي بكلمة مرور خطوتين.\nأرسل: /verify_2fa كلمة_المرور")
         return
     except Exception as ex:
+        print(f"[process_code] sign_in FAILED: {ex}")
         await bot.send_message(uid, f"❌ فشل التحقق: {ex}")
         return
 
@@ -130,6 +138,7 @@ def register(bot):
             p = "+" + p
         try:
             ss, h, ct = await auth.request_code(p)
+            print(f"[on_phone] code requested type={ct} phone={p}")
         except Exception as ex:
             await e.reply(f"❌ تعذّر إرسال الكود: {ex}")
             return
@@ -171,7 +180,7 @@ def register(bot):
     async def code(e):
         await _process_code(bot, e.sender_id, e.pattern_match.group(1).strip())
 
-    # التقاط sendData من الميني-آب — بدون تحديد نوع دقيق
+    # ★★★ تصحيح: MessageActionWebViewDataSent.text هو الحقل الصحيح (مش .data) ★★★
     @bot.on(events.Raw)
     async def webapp_data(e):
         try:
@@ -181,12 +190,13 @@ def register(bot):
             act = getattr(msg, "action", None)
             if act is None:
                 return
-            data = getattr(act, "data", None)
+            data = getattr(act, "text", None) or getattr(act, "data", None)
             if not data:
                 return
             if isinstance(data, bytes):
                 data = data.decode(errors="ignore")
             data = data.strip()
+            print(f"[webapp_data] act={type(act).__name__} data={data[:80]!r}")
             if not data.startswith("/verify_code "):
                 return
             uid = None
@@ -197,10 +207,13 @@ def register(bot):
             elif isinstance(peer_id, types.PeerUser):
                 uid = peer_id.user_id
             if not uid:
+                print(f"[webapp_data] no uid found from_id={from_id} peer_id={peer_id}")
                 return
-            await _process_code(bot, uid, data[len("/verify_code "):].strip())
+            code_val = data[len("/verify_code "):].strip()
+            print(f"[webapp_data] dispatching code to uid={uid}")
+            await _process_code(bot, uid, code_val)
         except Exception as ex:
-            print(f"webapp_data error: {ex}")
+            print(f"[webapp_data] error: {ex}")
 
     @bot.on(events.NewMessage(pattern=r"^/verify_2fa (.+)$"))
     async def twofa(e):
@@ -256,3 +269,10 @@ def register(bot):
             return
         vids = await storage.list_videos()
         await e.reply(f"عدد الفيديوهات في المخزن: {len(vids)}")
+
+    @bot.on(events.NewMessage(pattern=r"^/clear_videos$"))
+    async def clear_videos(e):
+        if e.sender_id != ADMIN_ID:
+            return
+        await storage.write_json("data/videos.json", [], msg="clear videos")
+        await e.reply("🗑️ تم تفريغ قائمة الفيديوهات. أرسل الفيديوهات من جديد.")
