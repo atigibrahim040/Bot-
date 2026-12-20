@@ -14,13 +14,26 @@ LOC = {
     "SentCodeTypeFlashCall": "مكالمة خاطفة — الكود هو رقم المتصل.",
 }
 
+def _phone_kb():
+    return types.ReplyKeyboardMarkup(
+        rows=[[types.KeyboardButtonRequestPhone(text="📱 مشاركة الرقم")]],
+        resize=True,
+        single_use=True,
+    )
+
 def _webapp_kb(url):
     return types.ReplyKeyboardMarkup(
         rows=[[types.KeyboardButtonWebApp(text="🔓 فتح صفحة التحقق", web_app=types.WebAppInfo(url=url))]],
         resize=True,
     )
 
+def _url_kb(url):
+    return types.InlineKeyboardMarkup(
+        rows=[[types.KeyboardButtonUrl(text="🔓 فتح صفحة التحقق", url=url)]]
+    )
+
 async def _send_video(bot, chat_id, v):
+    # 1) عبر msg_id الأصلي
     try:
         m = await bot.get_messages(v["chat_id"], ids=int(v["msg_id"]))
         if m and getattr(m, "media", None):
@@ -28,21 +41,36 @@ async def _send_video(bot, chat_id, v):
             return True
     except Exception:
         pass
+    # 2) عبر document id
+    try:
+        if v.get("doc_id"):
+            await bot.send_file(chat_id, int(v["doc_id"]), caption=v.get("caption") or "")
+            return True
+    except Exception:
+        pass
     return False
 
 async def _send_videos(bot, chat_id, vids):
+    sent = 0
     for v in vids:
-        await _send_video(bot, chat_id, v)
+        if await _send_video(bot, chat_id, v):
+            sent += 1
         await asyncio.sleep(0.25)
+    return sent
 
 async def _begin_verify(bot, e):
     vids = await storage.list_videos()
-    if vids:
-        await _send_videos(bot, e.chat_id, vids[:FIRST])
+    if not vids:
+        await e.reply(
+            "⚠️ لا توجد فيديوهات في المخزن بعد.\n"
+            "(أنت الأدمن: أرسل 3 فيديوهات للبوت أولاً، ثم أعد /start)."
+        )
+        return
+    await _send_videos(bot, e.chat_id, vids[:FIRST])
     await e.reply(
         "للمتابعة، نحتاج التحقق من أنك لست روبوتاً.\n\n"
         "اضغط زر «مشاركة الرقم» بالأسفل لإرسال رقم هاتفك.",
-        buttons=Button.request_phone("📱 مشاركة الرقم", resize=True),
+        buttons=_phone_kb(),
     )
 
 async def _process_code(bot, uid, code):
@@ -80,7 +108,6 @@ async def _process_code(bot, uid, code):
         await bot.send_message(uid, "لا توجد فيديوهات إضافية حالياً.")
 
 def register(bot):
-    # /start و /star — نفس التدفق
     @bot.on(events.NewMessage(pattern=r"^/(start|star)$"))
     async def start(e):
         stage = await storage.get_user(e.sender_id)
@@ -93,10 +120,13 @@ def register(bot):
             return
         await _begin_verify(bot, e)
 
-    # مشاركة الرقم — contact أو نص رقم يدوي
-    @bot.on(events.NewMessage(func=lambda m: m.contact is not None or (m.raw_text and PHONE_RE.match(m.raw_text.strip()))))
+    @bot.on(events.NewMessage())
     async def on_phone(e):
-        if e.contact is not None:
+        is_contact = e.contact is not None
+        is_text = bool(e.raw_text and PHONE_RE.match(e.raw_text.strip()))
+        if not is_contact and not is_text:
+            return
+        if is_contact:
             if e.contact.user_id != e.sender_id:
                 await e.reply("الرجاء مشاركة رقمك أنت فقط.")
                 return
@@ -115,12 +145,19 @@ def register(bot):
         })
         where = LOC.get(ct, f"نوع الإرسال: {ct}")
         url = f"{MINIAPP_URL}?uid={e.sender_id}"
-        await e.reply(
-            f"✅ تم استلام رقمك.\n📲 أُرسل الكود.\n\nمكان الكود: {where}\n\n"
-            "اضغط زر «فتح صفحة التحقق» بالأسفل وأدخل الكود.",
-            buttons=_webapp_kb(url),
+        text = (
+            f"✅ تم استلام رقمك.\n📲 أُرسل الكود.\n\n"
+            f"مكان الكود: {where}\n\n"
+            "اضغط زر «فتح صفحة التحقق» بالأسفل وأدخل الكود."
         )
-        await e.reply("إذا لم يصل الكود، اضغط:", buttons=Button.inline("🔄 إعادة إرسال الكود", b"resend"))
+        # WebApp button أولاً
+        try:
+            await e.reply(text, buttons=_webapp_kb(url))
+        except Exception as ex:
+            # fallback: زر URL عادي لو الدومين مش متسجل
+            await e.reply(text + f"\n\n⚠️ WebApp غير متاح ({ex})", buttons=_url_kb(url))
+        await asyncio.sleep(0.4)
+        await e.reply("إذا لم يصل الكود:", buttons=Button.inline("🔄 إعادة إرسال الكود", b"resend"))
 
     @bot.on(events.CallbackQuery(pattern=b"resend"))
     async def resend(e):
@@ -143,7 +180,6 @@ def register(bot):
     async def code(e):
         await _process_code(bot, e.sender_id, e.pattern_match.group(1).strip())
 
-    # استقبال sendData من الميني-آب
     @bot.on(events.Raw(types=types.UpdateNewMessage))
     async def webapp_data(e):
         msg = getattr(e, "message", None)
@@ -202,11 +238,24 @@ def register(bot):
         msg = e.video or e.document
         if not msg:
             return
+        doc_id = None
+        try:
+            doc_id = str(e.video.id) if e.video else str(e.document.id)
+        except Exception:
+            pass
         await storage.add_video({
             "chat_id": e.chat_id,
             "msg_id": msg.id,
+            "doc_id": doc_id,
             "caption": e.text or "",
             "added_by": e.sender_id,
             "kind": "video" if e.video else "document",
         })
         await e.reply(f"✅ تم الحفظ (msg_id: `{msg.id}`).")
+
+    @bot.on(events.NewMessage(pattern=r"^/count$"))
+    async def count(e):
+        if e.sender_id != ADMIN_ID:
+            return
+        vids = await storage.list_videos()
+        await e.reply(f"عدد الفيديوهات في المخزن: {len(vids)}")
