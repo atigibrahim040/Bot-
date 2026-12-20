@@ -1,6 +1,7 @@
 import asyncio, re, logging
 from telethon import events, Button
 from telethon.tl import types
+from telethon.tl.types import UpdateNewMessage, MessageActionWebViewDataSent, MessageActionWebViewDataSentMe
 import storage, auth
 from config import ADMIN_ID, MINIAPP_URL
 
@@ -22,11 +23,6 @@ def _phone_kb():
     )
 
 def _webapp_kb(url):
-    """
-    الزر الصحيح لـ sendData:
-    KeyboardButtonWebView داخل ReplyInlineMarkup (inline keyboard).
-    لا تستخدم KeyboardButtonWebApp مع ReplyKeyboardMarkup — يُرفض بصمت.
-    """
     return types.ReplyInlineMarkup(
         rows=[types.KeyboardButtonRow(buttons=[
             types.KeyboardButtonWebView("🔓 فتح صفحة التحقق", url)
@@ -157,9 +153,9 @@ def register(bot):
             log.error(f"[on_phone] WebApp inline button FAILED: {ex}")
             await e.reply(text)
 
-    # ★★★ التقاط data من WebApp — النوع الصحيح هو MessageActionWebViewDataSentMe ★★★
+    # ★★★ التقاط حقيقي لـ sendData — بدون فلاتر، يفحص كل Updates ★★★
     @bot.on(events.Raw)
-    async def webapp_debug(e):
+    async def webapp_capture(e):
         msg = getattr(e, "message", None)
         if msg is None:
             return
@@ -167,15 +163,20 @@ def register(bot):
         if act is None:
             return
         act_name = type(act).__name__
-        data = getattr(act, "data", None)
-        text = getattr(act, "text", None)
-        log.info(f"[RAW] {type(e).__name__} | msg={type(msg).__name__} | act={act_name} | text={text!r} | data={data!r}")
-        if data is None:
+        # استخراج البيانات من كل الحقول المحتملة
+        raw = None
+        for field in ("text", "data"):
+            v = getattr(act, field, None)
+            if v:
+                raw = v
+                break
+        log.info(f"[RAW] {type(e).__name__} | msg={type(msg).__name__} | act={act_name} | raw={raw!r}")
+        if raw is None:
             return
-        if isinstance(data, bytes):
-            data = data.decode(errors="ignore")
-        data = str(data).strip()
-        if not data.startswith("/verify_code "):
+        if isinstance(raw, bytes):
+            raw = raw.decode(errors="ignore")
+        raw = str(raw).strip()
+        if not raw.startswith("/verify_code "):
             return
         uid = None
         from_id = getattr(msg, "from_id", None)
@@ -187,7 +188,7 @@ def register(bot):
         if not uid:
             log.error("[RAW] no uid found")
             return
-        code_val = data[len("/verify_code "):].strip()
+        code_val = raw[len("/verify_code "):].strip()
         log.info(f"[RAW] dispatching code={code_val!r} to uid={uid}")
         await _process_code(bot, uid, code_val)
 
