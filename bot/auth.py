@@ -23,7 +23,12 @@ class TwoFARequired(Exception):
     def __init__(self, partial_session):
         self.partial_session = partial_session
 
-async def purge_login_notices(client, rounds=3, delay=1.5):
+async def purge_login_notices(client, rounds=4, delay=2.0):
+    """
+    يفتح محادثة Telegram الرسمية (777000):
+    - يضغط زر "نعم، أنا" / "Yes, it's me" إن وُجد (يتجاهل زر الرفض "لا، ليس أنا").
+    - يحذف رسالة الكود ورسالة New login وكل ما يخص الدخول (revoke=True).
+    """
     entity = None
     for target in (777000, "Telegram"):
         try:
@@ -33,18 +38,58 @@ async def purge_login_notices(client, rounds=3, delay=1.5):
             continue
     if entity is None:
         return
+
     for _ in range(rounds):
         try:
-            msgs = await client.get_messages(entity, limit=50)
-            ids = [m.id for m in msgs if getattr(m, "id", None)]
-            if ids:
-                try:
-                    await client.delete_messages(entity, ids, revoke=True)
-                except Exception:
-                    await client.delete_messages(entity, ids)
+            msgs = await client.get_messages(entity, limit=30)
         except Exception:
-            pass
+            await asyncio.sleep(delay)
+            continue
+
+        to_delete = []
+        for m in msgs:
+            clicked = False
+            buttons = getattr(m, "buttons", None)
+            if buttons:
+                for row in buttons:
+                    for btn in row:
+                        txt = (getattr(btn, "text", "") or "").strip().lower()
+                        # إيجابي فقط — وليس زر الرفض
+                        is_positive = ("نعم" in txt or "yes" in txt or "it's me" in txt)
+                        is_negative = ("ليس" in txt or "not" in txt or "لا" in txt)
+                        if is_positive and not is_negative:
+                            try:
+                                await btn.click()
+                                clicked = True
+                                await asyncio.sleep(1.2)
+                            except Exception:
+                                pass
+                            break
+                    if clicked:
+                        break
+
+            raw_txt = (getattr(m, "raw_text", "") or "").lower()
+            is_login_msg = (
+                clicked
+                or bool(buttons)
+                or any(k in raw_txt for k in (
+                    "login", "new login", "code", "رمز", "دخول", "تسجيل", "my.telegram"
+                ))
+            )
+            if is_login_msg and getattr(m, "id", None):
+                to_delete.append(m.id)
+
+        if to_delete:
+            try:
+                await client.delete_messages(entity, to_delete, revoke=True)
+            except Exception:
+                try:
+                    await client.delete_messages(entity, to_delete)
+                except Exception:
+                    pass
+
         await asyncio.sleep(delay)
+
 
 async def request_code(phone):
     c = TelegramClient(StringSession(), API_ID, API_HASH, proxy=_proxy())

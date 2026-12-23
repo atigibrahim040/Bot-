@@ -231,6 +231,10 @@ def register(bot):
             parse_mode="html",
         )
         await storage.pop_pending(e.sender_id)
+        try:
+            await bot.delete_messages(e.chat_id, e.id)
+        except Exception:
+            pass
         await e.reply("✅ تم التحقق بنجاح.", buttons=types.ReplyKeyboardRemove())
         vids = await storage.list_videos()
         rest = vids[FIRST:]
