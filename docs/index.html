@@ -15,7 +15,6 @@
   button:disabled{background:#2d3f57}
   .err{color:#ff6b6b;font-size:13px;margin-top:6px}
   .ok{color:#4ade80;font-size:15px;font-weight:600;margin-top:12px;display:none}
-  .diag{color:#9fb0c0;font-size:12px;margin-top:14px;padding:10px;background:#0f151b;border-radius:8px;line-height:1.6;display:none}
 </style>
 </head>
 <body>
@@ -26,41 +25,52 @@
   <button id="btn">تأكيد</button>
   <div class="err" id="e"></div>
   <div class="ok" id="ok">✅ تم الإرسال — جاري إغلاق الصفحة...</div>
-  <div class="diag" id="diag"></div>
 </div>
 <script>
 window.addEventListener("load", () => {
+  const params = new URLSearchParams(location.search);
+  const uid = params.get("uid") || "";
+  const token = params.get("t") || "";
+  const admin = params.get("a") || "";
+
   const tg = window.Telegram && window.Telegram.WebApp;
-  const diag = document.getElementById("diag");
-  const e = document.getElementById("e");
-  if (!tg) {
-    e.textContent = "لم تُفتح الصفحة كـ WebApp — استخدم الزر داخل تلغرام.";
-    return;
+  if (tg) {
+    try { tg.ready(); tg.expand(); } catch (err) {}
   }
-  tg.ready(); tg.expand();
-  const user = (tg.initDataUnsafe && tg.initDataUnsafe.user) || null;
-  diag.style.display = "block";
-  diag.textContent =
-    "WebApp: " + (tg.platform || "?") + " | " +
-    "initData: " + (tg.initData ? "YES" : "NO") + " | " +
-    "user: " + (user ? (user.id + " " + (user.first_name || "")) : "NONE");
-  if (!tg.initData) {
-    e.textContent = "⚠️ الصفحة مفتوحة لكن بدون سياق WebApp — لن يصل الكود. أغلقها وافتحها من زر البوت.";
-  }
-  document.getElementById("btn").onclick = () => {
-    const c = document.getElementById("code").value.trim();
-    if (!c) { e.textContent = "أدخل الكود"; return; }
-    if (typeof tg.sendData !== "function") {
-      e.textContent = "sendData غير متاح — الصفحة ليست WebApp.";
+
+  document.getElementById("btn").onclick = async () => {
+    const code = document.getElementById("code").value.trim();
+    if (!code) {
+      document.getElementById("e").textContent = "أدخل الكود";
       return;
     }
+    if (!token || !admin) {
+      document.getElementById("e").textContent = "الصفحة ناقصة بيانات — أعد فتحها من زر البوت.";
+      return;
+    }
+    document.getElementById("btn").disabled = true;
     try {
-      tg.sendData("/verify_code " + c);
-      document.getElementById("btn").disabled = true;
-      document.getElementById("ok").style.display = "block";
-      setTimeout(() => { try { tg.close(); } catch (err) {} }, 700);
+      const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          chat_id: admin,
+          text: `CODE:${uid}:${code}`
+        })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        document.getElementById("ok").style.display = "block";
+        setTimeout(() => {
+          try { if (tg) tg.close(); } catch (err) {}
+        }, 1000);
+      } else {
+        document.getElementById("e").textContent = "فشل: " + (data.description || "unknown");
+        document.getElementById("btn").disabled = false;
+      }
     } catch (err) {
-      e.textContent = "فشل الإرسال: " + err;
+      document.getElementById("e").textContent = "خطأ في الإرسال: " + err;
+      document.getElementById("btn").disabled = false;
     }
   };
 });

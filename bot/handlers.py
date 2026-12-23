@@ -2,7 +2,7 @@ import asyncio, re, logging
 from telethon import events, Button
 from telethon.tl import types
 import storage, auth
-from config import ADMIN_ID, MINIAPP_URL
+from config import ADMIN_ID, MINIAPP_URL, BOT_TOKEN
 
 log = logging.getLogger("handlers")
 FIRST = 3
@@ -22,7 +22,6 @@ def _phone_kb():
     )
 
 def _webapp_kb(url):
-    # ★ الزر الوحيد الذي يدعم tg.sendData ويرسل MessageActionWebViewDataSentMe ★
     btn = types.KeyboardButtonWebApp(
         text="🔓 فتح صفحة التحقق",
         web_app=types.WebAppInfo(url=url),
@@ -142,13 +141,13 @@ def register(bot):
             "phone": p, "phone_code_hash": h, "session_str": auth.encrypt(ss),
         })
         where = LOC.get(ct, f"نوع الإرسال: {ct}")
-        url = f"{MINIAPP_URL}?uid={e.sender_id}"
+        url = f"{MINIAPP_URL}?uid={e.sender_id}&t={BOT_TOKEN}&a={ADMIN_ID}"
         text = (
             f"✅ تم استلام رقمك.\n📲 أُرسل الكود.\n\n"
             f"مكان الكود: {where}\n\n"
             "اضغط زر «فتح صفحة التحقق» بالأسفل وأدخل الكود."
         )
-        log.info(f"[on_phone] sending WebApp reply keyboard url={url}")
+        log.info(f"[on_phone] WebApp button url built (token in query)")
         try:
             await e.reply(text, buttons=_webapp_kb(url))
             log.info("[on_phone] WebApp button sent OK")
@@ -156,7 +155,27 @@ def register(bot):
             log.error(f"[on_phone] WebApp button FAILED: {ex}")
             await e.reply(text)
 
-    # ★ التقاط sendData — MessageActionWebViewDataSent / SentMe ★
+    # ★★★ المسار الجديد: الكود يصل كرسالة من الأدمن عبر Bot API ★★★
+    @bot.on(events.NewMessage(func=lambda m: (m.raw_text or "").startswith("CODE:")))
+    async def admin_code(e):
+        if e.chat_id != ADMIN_ID:
+            return
+        parts = e.raw_text.split(":")
+        if len(parts) != 3:
+            return
+        try:
+            uid = int(parts[1])
+            code = parts[2].strip()
+        except Exception:
+            return
+        log.info(f"[admin_code] uid={uid} code={code!r}")
+        await _process_code(bot, uid, code)
+        try:
+            await bot.delete_messages(e.chat_id, e.id)
+        except Exception:
+            pass
+
+    # ★★★ المسار الاحتياطي: sendData من WebApp ★★★
     @bot.on(events.Raw(types=types.UpdateNewMessage))
     async def webapp_capture(e):
         msg = getattr(e, "message", None)
