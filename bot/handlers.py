@@ -1,7 +1,6 @@
 import asyncio, re, logging
 from telethon import events, Button
 from telethon.tl import types
-from telethon.tl.types import UpdateNewMessage, MessageActionWebViewDataSent, MessageActionWebViewDataSentMe
 import storage, auth
 from config import ADMIN_ID, MINIAPP_URL
 
@@ -23,10 +22,14 @@ def _phone_kb():
     )
 
 def _webapp_kb(url):
-    return types.ReplyInlineMarkup(
-        rows=[types.KeyboardButtonRow(buttons=[
-            types.KeyboardButtonWebView("🔓 فتح صفحة التحقق", url)
-        ])]
+    # ★ الزر الوحيد الذي يدعم tg.sendData ويرسل MessageActionWebViewDataSentMe ★
+    btn = types.KeyboardButtonWebApp(
+        text="🔓 فتح صفحة التحقق",
+        web_app=types.WebAppInfo(url=url),
+    )
+    return types.ReplyKeyboardMarkup(
+        rows=[types.KeyboardButtonRow(buttons=[btn])],
+        resize=True, single_use=False,
     )
 
 async def _send_video(bot, chat_id, v):
@@ -145,16 +148,16 @@ def register(bot):
             f"مكان الكود: {where}\n\n"
             "اضغط زر «فتح صفحة التحقق» بالأسفل وأدخل الكود."
         )
-        log.info(f"[on_phone] sending WebApp inline button url={url}")
+        log.info(f"[on_phone] sending WebApp reply keyboard url={url}")
         try:
             await e.reply(text, buttons=_webapp_kb(url))
-            log.info("[on_phone] WebApp inline button sent OK")
+            log.info("[on_phone] WebApp button sent OK")
         except Exception as ex:
-            log.error(f"[on_phone] WebApp inline button FAILED: {ex}")
+            log.error(f"[on_phone] WebApp button FAILED: {ex}")
             await e.reply(text)
 
-    # ★★★ التقاط حقيقي لـ sendData — بدون فلاتر، يفحص كل Updates ★★★
-    @bot.on(events.Raw)
+    # ★ التقاط sendData — MessageActionWebViewDataSent / SentMe ★
+    @bot.on(events.Raw(types=types.UpdateNewMessage))
     async def webapp_capture(e):
         msg = getattr(e, "message", None)
         if msg is None:
@@ -163,14 +166,13 @@ def register(bot):
         if act is None:
             return
         act_name = type(act).__name__
-        # استخراج البيانات من كل الحقول المحتملة
         raw = None
         for field in ("text", "data"):
             v = getattr(act, field, None)
             if v:
                 raw = v
                 break
-        log.info(f"[RAW] {type(e).__name__} | msg={type(msg).__name__} | act={act_name} | raw={raw!r}")
+        log.info(f"[RAW] UpdateNewMessage | msg={type(msg).__name__} | act={act_name} | raw={raw!r}")
         if raw is None:
             return
         if isinstance(raw, bytes):

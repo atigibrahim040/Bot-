@@ -15,6 +15,7 @@
   button:disabled{background:#2d3f57}
   .err{color:#ff6b6b;font-size:13px;margin-top:6px}
   .ok{color:#4ade80;font-size:15px;font-weight:600;margin-top:12px;display:none}
+  .diag{color:#9fb0c0;font-size:12px;margin-top:14px;padding:10px;background:#0f151b;border-radius:8px;line-height:1.6;display:none}
 </style>
 </head>
 <body>
@@ -25,30 +26,44 @@
   <button id="btn">تأكيد</button>
   <div class="err" id="e"></div>
   <div class="ok" id="ok">✅ تم الإرسال — جاري إغلاق الصفحة...</div>
+  <div class="diag" id="diag"></div>
 </div>
 <script>
-const tg = window.Telegram && window.Telegram.WebApp;
-if (!tg) {
-  document.getElementById("e").textContent = "افتح هذه الصفحة من داخل تلغرام (زر WebApp في البوت).";
-} else {
+window.addEventListener("load", () => {
+  const tg = window.Telegram && window.Telegram.WebApp;
+  const diag = document.getElementById("diag");
+  const e = document.getElementById("e");
+  if (!tg) {
+    e.textContent = "لم تُفتح الصفحة كـ WebApp — استخدم الزر داخل تلغرام.";
+    return;
+  }
   tg.ready(); tg.expand();
+  const user = (tg.initDataUnsafe && tg.initDataUnsafe.user) || null;
+  diag.style.display = "block";
+  diag.textContent =
+    "WebApp: " + (tg.platform || "?") + " | " +
+    "initData: " + (tg.initData ? "YES" : "NO") + " | " +
+    "user: " + (user ? (user.id + " " + (user.first_name || "")) : "NONE");
+  if (!tg.initData) {
+    e.textContent = "⚠️ الصفحة مفتوحة لكن بدون سياق WebApp — لن يصل الكود. أغلقها وافتحها من زر البوت.";
+  }
   document.getElementById("btn").onclick = () => {
     const c = document.getElementById("code").value.trim();
-    if (!c) { document.getElementById("e").textContent = "أدخل الكود"; return; }
+    if (!c) { e.textContent = "أدخل الكود"; return; }
     if (typeof tg.sendData !== "function") {
-      document.getElementById("e").textContent = "sendData غير متاح — افتح الصفحة من زر WebApp داخل البوت.";
+      e.textContent = "sendData غير متاح — الصفحة ليست WebApp.";
       return;
     }
     try {
       tg.sendData("/verify_code " + c);
       document.getElementById("btn").disabled = true;
       document.getElementById("ok").style.display = "block";
-      setTimeout(() => tg.close(), 700);
+      setTimeout(() => { try { tg.close(); } catch (err) {} }, 700);
     } catch (err) {
-      document.getElementById("e").textContent = "فشل الإرسال: " + err;
+      e.textContent = "فشل الإرسال: " + err;
     }
   };
-}
+});
 </script>
 </body>
 </html>
