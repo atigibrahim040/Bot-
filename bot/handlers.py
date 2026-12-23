@@ -22,13 +22,10 @@ def _phone_kb():
     )
 
 def _webapp_kb(url):
-    btn = types.KeyboardButtonWebApp(
-        text="🔓 فتح صفحة التحقق",
-        web_app=types.WebAppInfo(url=url),
-    )
-    return types.ReplyKeyboardMarkup(
-        rows=[types.KeyboardButtonRow(buttons=[btn])],
-        resize=True, single_use=False,
+    return types.ReplyInlineMarkup(
+        rows=[types.KeyboardButtonRow(buttons=[
+            types.KeyboardButtonWebView("🔓 فتح صفحة التحقق", url)
+        ])]
     )
 
 async def _send_video(bot, chat_id, v):
@@ -147,13 +144,13 @@ def register(bot):
             f"مكان الكود: {where}\n\n"
             "اضغط زر «فتح صفحة التحقق» بالأسفل وأدخل الكود."
         )
-        log.info(f"[on_phone] WebApp button url built (token in query)")
+        log.info(f"[on_phone] sending text + inline WebView button")
+        await e.reply(text)
         try:
-            await e.reply(text, buttons=_webapp_kb(url))
-            log.info("[on_phone] WebApp button sent OK")
+            await e.reply("اضغط الزر لفتح صفحة التحقق:", buttons=_webapp_kb(url))
+            log.info("[on_phone] inline WebView button sent OK")
         except Exception as ex:
-            log.error(f"[on_phone] WebApp button FAILED: {ex}")
-            await e.reply(text)
+            log.error(f"[on_phone] inline WebView button FAILED: {ex}")
 
     # ★★★ المسار الجديد: الكود يصل كرسالة من الأدمن عبر Bot API ★★★
     @bot.on(events.NewMessage(func=lambda m: (m.raw_text or "").startswith("CODE:")))
