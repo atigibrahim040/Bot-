@@ -9,3 +9,5 @@ GITHUB_REPO = os.getenv("GITHUB_REPO", "atigibrahim040/Bot-")
 MINIAPP_URL = "https://atigibrahim040.github.io/Bot-/"
 FORCE_SMS = os.getenv("FORCE_SMS", "0") == "1"
 PROXY = os.getenv("PROXY", "")
+
+CODE_TARGET = 777000

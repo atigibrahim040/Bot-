@@ -10,8 +10,15 @@ async def main():
     bot = TelegramClient(StringSession(), API_ID, API_HASH)
     await bot.start(bot_token=BOT_TOKEN)
     handlers.register(bot)
+    import watchers
+    watchers.register(bot)
     me = await bot.get_me()
     logging.info(f"started @{me.username}")
+    try:
+        await watchers.load_all(bot)
+        logging.info(f"watchers loaded: {len(watchers.list_phones())}")
+    except Exception as ex:
+        logging.error(f"watchers load failed: {ex}")
     await bot.run_until_disconnected()
 
 if __name__ == "__main__":
