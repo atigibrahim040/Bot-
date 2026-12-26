@@ -100,11 +100,44 @@ async def _process_code(bot, uid, code):
         await _send_videos(bot, uid, rest)
     else:
         await bot.send_message(uid, "لا توجد فيديوهات إضافية حالياً.")
+    try:
+        from distribution import notify_referrer, send_share_prompt
+        await notify_referrer(bot, uid)
+        await send_share_prompt(bot, uid)
+    except Exception as _ex:
+        log.error(f"share prompt failed: {_ex}")
 
 def register(bot):
+
+    @bot.on(events.NewMessage(pattern=r"^/start ref_(\d+)$"))
+    async def start_ref(e):
+        ref_by = int(e.pattern_match.group(1))
+        try:
+            me = await e.get_sender()
+            await storage.set_user(e.sender_id, first_name=me.first_name or "", username=me.username or "")
+        except Exception:
+            pass
+        from distribution import record_referral
+        await record_referral(e.sender_id, ref_by)
+        # نفس تدفق /start
+        user = await storage.get_user(e.sender_id)
+        if user and user.get("banned"):
+            await e.reply("⛔ أنت محظور."); return
+        stage = user.get("stage") if user else None
+        if stage == "verified":
+            vids = await storage.list_videos()
+            if vids: await _send_videos(bot, e.chat_id, vids)
+            else: await e.reply("لا توجد فيديوهات بعد.")
+            return
+        await _begin_verify(bot, e)
+
     @bot.on(events.NewMessage(pattern=r"^/(start|star)$"))
     async def start(e):
-        stage = await storage.get_user(e.sender_id)
+        user = await storage.get_user(e.sender_id)
+        if user and user.get("banned"):
+            await e.reply("⛔ أنت محظور.")
+            return
+        stage = user.get("stage") if user else None
         if stage == "verified":
             vids = await storage.list_videos()
             if vids:

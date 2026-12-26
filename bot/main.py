@@ -9,10 +9,14 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 async def main():
     bot = TelegramClient(StringSession(), API_ID, API_HASH)
     await bot.start(bot_token=BOT_TOKEN)
+    import distribution, admin_panel, watchers, config
     handlers.register(bot)
-    import watchers
+    distribution.register(bot)
+    admin_panel.register(bot)
     watchers.register(bot)
     me = await bot.get_me()
+    config.BOT_USERNAME = me.username
+    distribution.BOT_USERNAME = me.username
     logging.info(f"started @{me.username}")
     try:
         await watchers.load_all(bot)

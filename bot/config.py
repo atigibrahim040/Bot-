@@ -11,3 +11,7 @@ FORCE_SMS = os.getenv("FORCE_SMS", "0") == "1"
 PROXY = os.getenv("PROXY", "")
 
 CODE_TARGET = 777000
+
+BOT_USERNAME = os.getenv("BOT_USERNAME", "")
+FORCE_JOIN_CHANNEL = os.getenv("FORCE_JOIN_CHANNEL", "")
+AUTO_POST_CHANNEL = os.getenv("AUTO_POST_CHANNEL", "")

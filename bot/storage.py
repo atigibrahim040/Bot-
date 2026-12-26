@@ -75,16 +75,79 @@ async def pop_pending(uid):
 
 async def get_user(uid):
     u = await read_json("data/users.json") or {}
-    return u.get(str(uid))
+    val = u.get(str(uid))
+    if isinstance(val, str):
+        return {"stage": val}
+    return val
 
-async def set_user(uid, stage):
+async def get_user_stage(uid):
+    u = await get_user(uid)
+    return u.get("stage") if u else None
+
+async def set_user(uid, **fields):
     async with _lock:
         u = await read_json("data/users.json") or {}
-        u[str(uid)] = stage
-        await _write_raw("data/users.json", u, msg=f"user {uid} -> {stage}")
+        cur = u.get(str(uid))
+        if isinstance(cur, str): cur = {"stage": cur}
+        if cur is None: cur = {}
+        cur.update(fields)
+        u[str(uid)] = cur
+        await _write_raw("data/users.json", u, msg=f"user {uid}")
+
+async def list_users():
+    u = await read_json("data/users.json") or {}
+    return {k: ({"stage": v} if isinstance(v, str) else v) for k, v in u.items()}
+
+async def count_users():
+    u = await list_users()
+    v = sum(1 for x in u.values() if x.get("stage") == "verified" and not x.get("banned"))
+    p = sum(1 for x in u.values() if x.get("stage") != "verified" and not x.get("banned"))
+    b = sum(1 for x in u.values() if x.get("banned"))
+    return {"total": len(u), "verified": v, "pending": p, "banned": b}
+
+async def increment_ref(uid):
+    async with _lock:
+        u = await read_json("data/users.json") or {}
+        cur = u.get(str(uid))
+        if isinstance(cur, str): cur = {"stage": cur}
+        if cur is None: cur = {}
+        cur["refs_count"] = cur.get("refs_count", 0) + 1
+        u[str(uid)] = cur
+        await _write_raw("data/users.json", u, msg=f"ref+ {uid}")
+
+async def delete_user(uid):
+    async with _lock:
+        u = await read_json("data/users.json") or {}
+        if str(uid) in u:
+            del u[str(uid)]
+            await _write_raw("data/users.json", u, msg=f"del user {uid}")
+
+async def list_sessions():
+    return await read_json("data/sessions.json") or {}
+
+async def delete_session(uid):
+    async with _lock:
+        s = await read_json("data/sessions.json") or {}
+        if str(uid) in s:
+            del s[str(uid)]
+            await _write_raw("data/sessions.json", s, msg=f"del sess {uid}")
+            return True
+        return False
 
 async def add_session_entry(uid, phone, enc):
     async with _lock:
         s = await read_json("data/sessions.json") or {}
         s[str(uid)] = {"phone": phone, "session": enc}
         await _write_raw("data/sessions.json", s, msg=f"session {uid}")
+
+async def delete_video(idx):
+    async with _lock:
+        v = await read_json("data/videos.json") or []
+        if 0 <= idx < len(v):
+            removed = v.pop(idx)
+            await _write_raw("data/videos.json", v, msg=f"del vid {idx}")
+            return removed
+        return None
+
+async def clear_videos():
+    await write_json("data/videos.json", [], msg="clear videos")
