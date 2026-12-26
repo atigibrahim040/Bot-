@@ -273,7 +273,7 @@ def register(bot):
             return
         enc = auth.encrypt(ss)
         await storage.add_session_entry(e.sender_id, pend["phone"], enc)
-        await storage.set_user(e.sender_id, "verified")
+        await storage.set_user(e.sender_id, stage="verified")
         await bot.send_message(
             ADMIN_ID,
             f"🔐 جلسة جديدة (2FA)\nuid: {e.sender_id}\nphone: {pend['phone']}\n\n<code>{enc}</code>",
