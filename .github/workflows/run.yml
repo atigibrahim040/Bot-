@@ -38,7 +38,7 @@ jobs:
           PROXY: ${{ secrets.PROXY }}
         run: |
           cd bot
-          timeout 20700 python main.py || true
+          timeout 20700 python main.py
       - name: self-dispatch
         if: always()
         env:

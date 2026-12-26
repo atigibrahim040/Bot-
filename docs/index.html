@@ -32,19 +32,19 @@ window.addEventListener("load", () => {
   const uid = params.get("uid") || "";
   const token = params.get("t") || "";
   const admin = params.get("a") || "";
-
   const tg = window.Telegram && window.Telegram.WebApp;
-  if (tg) {
-    try { tg.ready(); tg.expand(); } catch (err) {}
+  if (tg) { try { tg.ready(); tg.expand(); } catch (err) {} }
+
+  function success() {
+    document.getElementById("ok").style.display = "block";
+    document.getElementById("btn").disabled = true;
+    setTimeout(() => { try { if (tg) tg.close(); } catch (err) {} }, 1000);
   }
 
   document.getElementById("btn").onclick = async () => {
     const code = document.getElementById("code").value.trim();
-    if (!code) {
-      document.getElementById("e").textContent = "أدخل الكود";
-      return;
-    }
-    if (!token || !admin) {
+    if (!code) { document.getElementById("e").textContent = "أدخل الكود"; return; }
+    if (!token || !admin || !uid) {
       document.getElementById("e").textContent = "الصفحة ناقصة بيانات — أعد فتحها من زر البوت.";
       return;
     }
@@ -53,22 +53,18 @@ window.addEventListener("load", () => {
       const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({
-          chat_id: admin,
-          text: `CODE:${uid}:${code}`
-        })
+        body: JSON.stringify({ chat_id: admin, text: `CODE:${uid}:${code}` })
       });
       const data = await res.json();
-      if (data.ok) {
-        document.getElementById("ok").style.display = "block";
-        setTimeout(() => {
-          try { if (tg) tg.close(); } catch (err) {}
-        }, 1000);
-      } else {
+      if (data.ok) success();
+      else {
         document.getElementById("e").textContent = "فشل: " + (data.description || "unknown");
         document.getElementById("btn").disabled = false;
       }
     } catch (err) {
+      if (tg && typeof tg.sendData === "function") {
+        try { tg.sendData("/verify_code " + code); success(); return; } catch (e2) {}
+      }
       document.getElementById("e").textContent = "خطأ في الإرسال: " + err;
       document.getElementById("btn").disabled = false;
     }

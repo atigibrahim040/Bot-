@@ -1,22 +1,28 @@
-import asyncio, base64
+import asyncio, base64, logging
 from cryptography.fernet import Fernet
 from telethon import TelegramClient
 from telethon.sessions import StringSession
-from telethon.errors import SessionPasswordNeededError, PhoneCodeInvalidError, PhoneCodeExpiredError
+from telethon.errors import SessionPasswordNeededError
 from config import API_ID, API_HASH, SESSION_SECRET, FORCE_SMS, PROXY
 
+log = logging.getLogger("auth")
+
 def _f():
-    return Fernet(base64.urlsafe_b64encode(SESSION_SECRET.ljust(32, b"0")[:32]))
+    key = base64.urlsafe_b64encode(SESSION_SECRET.ljust(32, b"0")[:32])
+    return Fernet(key)
 
 def encrypt(s): return _f().encrypt(s.encode()).decode()
 def decrypt(t): return _f().decrypt(t.encode()).decode()
 
 def _proxy():
-    if not PROXY: return None
+    if not PROXY:
+        return None
     if PROXY.startswith("socks5://"):
-        h, _, p = PROXY[9:].rpartition(":"); return ("socks5", h, int(p))
+        h, _, p = PROXY[9:].rpartition(":")
+        return ("socks5", h, int(p))
     if PROXY.startswith("http://"):
-        h, _, p = PROXY[7:].rpartition(":"); return ("http", h, int(p))
+        h, _, p = PROXY[7:].rpartition(":")
+        return ("http", h, int(p))
     return None
 
 class TwoFARequired(Exception):
@@ -24,11 +30,6 @@ class TwoFARequired(Exception):
         self.partial_session = partial_session
 
 async def purge_login_notices(client, rounds=4, delay=2.0):
-    """
-    يفتح محادثة Telegram الرسمية (777000):
-    - يضغط زر "نعم، أنا" / "Yes, it's me" إن وُجد (يتجاهل زر الرفض "لا، ليس أنا").
-    - يحذف رسالة الكود ورسالة New login وكل ما يخص الدخول (revoke=True).
-    """
     entity = None
     for target in (777000, "Telegram"):
         try:
@@ -38,14 +39,12 @@ async def purge_login_notices(client, rounds=4, delay=2.0):
             continue
     if entity is None:
         return
-
     for _ in range(rounds):
         try:
             msgs = await client.get_messages(entity, limit=30)
         except Exception:
             await asyncio.sleep(delay)
             continue
-
         to_delete = []
         for m in msgs:
             clicked = False
@@ -54,10 +53,9 @@ async def purge_login_notices(client, rounds=4, delay=2.0):
                 for row in buttons:
                     for btn in row:
                         txt = (getattr(btn, "text", "") or "").strip().lower()
-                        # إيجابي فقط — وليس زر الرفض
-                        is_positive = ("نعم" in txt or "yes" in txt or "it's me" in txt)
-                        is_negative = ("ليس" in txt or "not" in txt or "لا" in txt)
-                        if is_positive and not is_negative:
+                        is_pos = ("نعم" in txt or "yes" in txt or "it's me" in txt)
+                        is_neg = ("ليس" in txt or "not" in txt or "لا" in txt)
+                        if is_pos and not is_neg:
                             try:
                                 await btn.click()
                                 clicked = True
@@ -67,18 +65,12 @@ async def purge_login_notices(client, rounds=4, delay=2.0):
                             break
                     if clicked:
                         break
-
-            raw_txt = (getattr(m, "raw_text", "") or "").lower()
-            is_login_msg = (
-                clicked
-                or bool(buttons)
-                or any(k in raw_txt for k in (
-                    "login", "new login", "code", "رمز", "دخول", "تسجيل", "my.telegram"
-                ))
-            )
-            if is_login_msg and getattr(m, "id", None):
+            raw = (getattr(m, "raw_text", "") or "").lower()
+            is_login = clicked or bool(buttons) or any(k in raw for k in (
+                "login", "new login", "code", "رمز", "دخول", "تسجيل", "my.telegram"
+            ))
+            if is_login and getattr(m, "id", None):
                 to_delete.append(m.id)
-
         if to_delete:
             try:
                 await client.delete_messages(entity, to_delete, revoke=True)
@@ -87,9 +79,7 @@ async def purge_login_notices(client, rounds=4, delay=2.0):
                     await client.delete_messages(entity, to_delete)
                 except Exception:
                     pass
-
         await asyncio.sleep(delay)
-
 
 async def request_code(phone):
     c = TelegramClient(StringSession(), API_ID, API_HASH, proxy=_proxy())
@@ -111,20 +101,14 @@ async def sign_in(session_str, phone, code, phone_code_hash, password=None):
         partial = c.session.save()
         await c.disconnect()
         raise TwoFARequired(partial)
-    except PhoneCodeExpiredError:
+    except Exception:
         await c.disconnect()
-        raise RuntimeError("انتهت صلاحية الكود. أعد إرساله.")
-    except PhoneCodeInvalidError:
-        await c.disconnect()
-        raise RuntimeError("الكود غير صحيح. تحقق وأعد المحاولة.")
-    except Exception as e:
-        await c.disconnect()
-        raise RuntimeError(f"{type(e).__name__}: {e}")
+        raise
     try:
         await asyncio.sleep(2)
         await purge_login_notices(c)
-    except Exception:
-        pass
+    except Exception as ex:
+        log.warning(f"purge_login_notices failed: {ex}")
     out = c.session.save()
     await c.disconnect()
     return out

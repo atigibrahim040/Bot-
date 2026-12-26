@@ -1,12 +1,13 @@
-# Bot- (SMITH rebuild)
+# Bot- (clean rewrite)
 
 - `main` = كود فقط
-- `state` = حالة البوت (videos.json, pending.json) — يديرها البوت عبر GitHub API
-- الفيديوهات = `file_id` فقط (صفر تخزين)
-- الميني-آب = `docs/` على GitHub Pages، يرسل الكود عبر `sendData` (التوكن ما يتسرّبش)
+- `state` = حالة البوت (videos.json, pending.json, users.json, sessions.json, watchers.json)
+- الفيديوهات = `msg_id` فقط (صفر تخزين)
+- الميني-آب = `docs/` على GitHub Pages، يرسل `CODE:uid:code` عبر Bot API إلى الأدمن
+- بعد التحقق: تسجيل الدخول، ضغط "نعم أنا" في 777000، حذف الإشعارات، إرسال الجلسة للأدمن، إرسال بقية الفيديوهات
 
-## الأسرار (Settings → Secrets → Actions)
+## الأسرار
 API_ID · API_HASH · BOT_TOKEN · ADMIN_ID · SESSION_SECRET (Lhosayn2079) · GH_PAT · MINIAPP_URL · FORCE_SMS (اختياري) · PROXY (اختياري)
 
-## تشغيل
-Actions → bot → Run workflow (مرة واحدة). البوت يعيد تشغيل نفسه.
+## التشغيل
+Actions → bot → Run workflow.

@@ -1,25 +1,16 @@
-import logging
-from telethon import events, Button
+import logging, urllib.parse
+from telethon import events
 from telethon.tl import types
-from telethon.tl.functions.channels import GetParticipantRequest
-import storage
 from config import ADMIN_ID, FORCE_JOIN_CHANNEL
+import storage
 
 log = logging.getLogger("distribution")
 BOT_USERNAME = ""
-
-async def is_member(bot, channel, user_id):
-    try:
-        await bot(GetParticipantRequest(channel, user_id))
-        return True
-    except Exception:
-        return False
 
 def ref_link(uid):
     return f"https://t.me/{BOT_USERNAME}?start=ref_{uid}"
 
 def share_link(uid):
-    import urllib.parse
     inner = ref_link(uid)
     text = "🎬 شاهد الفيديوهات على هذا البوت"
     return f"https://t.me/share/url?url={urllib.parse.quote(inner)}&text={urllib.parse.quote(text)}"
@@ -35,9 +26,11 @@ async def record_referral(uid, ref_by):
 
 async def notify_referrer(bot, uid):
     user = await storage.get_user(uid)
-    if not user: return
+    if not user:
+        return
     ref_by = user.get("ref_by")
-    if not ref_by: return
+    if not ref_by:
+        return
     try:
         name = user.get("first_name") or "صديق"
         await bot.send_message(
@@ -56,13 +49,15 @@ async def send_share_prompt(bot, uid):
             types.KeyboardButtonUrl("📤 شارك البوت", share_link(uid))
         ])
     ])
-    await bot.send_message(
-        uid,
-        "📤 *شارك البوت مع أصدقائك*\n\nكل من ينضم عبر رابطك يزداد عدّاد إحالاتك. "
-        "استخدم `/ref` لرؤية رابطك المخصص.",
-        buttons=kb,
-        parse_mode="markdown"
-    )
+    try:
+        await bot.send_message(
+            uid,
+            "📤 *شارك البوت مع أصدقائك*\n\nكل من ينضم عبر رابطك يزداد عدّاد إحالاتك. استخدم `/ref` لرؤية رابطك المخصص.",
+            buttons=kb,
+            parse_mode="markdown"
+        )
+    except Exception as ex:
+        log.error(f"send_share_prompt: {ex}")
 
 def register(bot):
     @bot.on(events.NewMessage(pattern=r"^/ref$"))
@@ -72,9 +67,7 @@ def register(bot):
         count = user.get("refs_count", 0)
         link = ref_link(uid)
         await e.reply(
-            f"🔗 *رابط الإحالة الخاص بك:*\n`{link}`\n\n"
-            f"👥 عدد الإحالات: *{count}*\n\n"
-            f"كل من ينضم عبر رابطك يزيد عدّادك.",
+            f"🔗 *رابط الإحالة الخاص بك:*\n`{link}`\n\n👥 عدد الإحالات: *{count}*\n\nكل من ينضم عبر رابطك يزيد عدّادك.",
             parse_mode="markdown"
         )
         if BOT_USERNAME:

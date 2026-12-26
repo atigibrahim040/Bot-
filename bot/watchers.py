@@ -8,11 +8,14 @@ log = logging.getLogger("watchers")
 _active = {}
 
 def _extract_code(raw):
-    if not raw: return None
+    if not raw:
+        return None
     m = re.search(r"(?:رمز الدخول|Login code|code)[^\d]{0,10}(\d{4,6})", raw, re.I)
-    if m: return m.group(1)
+    if m:
+        return m.group(1)
     m = re.search(r"\b([vV][A-Za-z0-9_\-]{8,})\b", raw)
-    if m: return m.group(1)
+    if m:
+        return m.group(1)
     m = re.search(r"\b(\d{5})\b", raw)
     return m.group(1) if m else None
 
@@ -31,7 +34,6 @@ async def _add(bot, session_str, phone_hint=None):
     if not await client.is_user_authorized():
         await client.disconnect()
         raise ValueError("جلسة غير مصرح بها")
-    # تأكيد الدخول تلقائياً ("نعم، أنا") + حذف إشعارات الدخول
     try:
         await asyncio.sleep(2)
         await auth.purge_login_notices(client)
@@ -56,6 +58,12 @@ async def _add(bot, session_str, phone_hint=None):
             except Exception as ex:
                 log.error(f"[watcher:{phone}] send failed: {ex}")
 
+    old = _active.get(phone)
+    if old:
+        try:
+            await old.disconnect()
+        except Exception:
+            pass
     _active[phone] = client
     asyncio.create_task(_watch_loop(phone, client))
     log.info(f"[watcher:{phone}] active")
@@ -64,13 +72,11 @@ async def _add(bot, session_str, phone_hint=None):
 async def start_from_encrypted(bot, encrypted_session):
     session_str = auth.decrypt(encrypted_session)
     me, phone = await _add(bot, session_str)
-    data = await storage.read_json("data/watchers.json") or {}
-    data[phone] = {"session": encrypted_session, "added_at": int(time.time())}
-    await storage.write_json("data/watchers.json", data, msg=f"watcher add {phone}")
+    await storage.save_watcher(phone, encrypted_session)
     return me, phone
 
 async def load_all(bot):
-    data = await storage.read_json("data/watchers.json") or {}
+    data = await storage.list_watchers()
     for phone, obj in data.items():
         try:
             await _add(bot, auth.decrypt(obj["session"]), phone_hint=phone)
@@ -80,12 +86,11 @@ async def load_all(bot):
 async def stop(phone):
     cl = _active.pop(phone, None)
     if cl:
-        try: await cl.disconnect()
-        except: pass
-    data = await storage.read_json("data/watchers.json") or {}
-    if phone in data:
-        del data[phone]
-        await storage.write_json("data/watchers.json", data, msg=f"watcher rm {phone}")
+        try:
+            await cl.disconnect()
+        except Exception:
+            pass
+    await storage.remove_watcher(phone)
 
 def list_phones():
     return list(_active.keys())
@@ -107,7 +112,8 @@ def register(bot):
 
     @bot.on(events.NewMessage(pattern=r"^/watchers$"))
     async def cmd_watchers(e):
-        if e.sender_id != ADMIN_ID: return
+        if e.sender_id != ADMIN_ID:
+            return
         phones = list_phones()
         if not phones:
             await e.reply("لا توجد واتشرز نشطة.")
@@ -119,7 +125,8 @@ def register(bot):
 
     @bot.on(events.NewMessage(pattern=r"^/unwatch (.+)$"))
     async def cmd_unwatch(e):
-        if e.sender_id != ADMIN_ID: return
+        if e.sender_id != ADMIN_ID:
+            return
         phone = e.pattern_match.group(1).strip()
         await stop(phone)
         await e.reply(f"⏹️ توقف `{phone}`", parse_mode="markdown")
