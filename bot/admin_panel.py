@@ -263,7 +263,7 @@ def register(bot):
     async def cb_broadcast(e):
         if e.sender_id != ADMIN_ID:
             return await e.answer()
-        await e.edit("📢 *إذاعة*\n━━━━━━━━━━━━━━━\n\nأرسل: `/bc <نص الرسالة>`\n\nستُرسل لكل المستخدمين الموثّقين.", parse_mode="markdown")
+        await e.edit("📢 *إذاعة*\n━━━━━━━━━━━━━━━\n\nأرسل: `/bc <نص الرسالة>`\n\nستُرسل لجميع المستخدمين (حتى غير المتحققين).", parse_mode="markdown")
         await e.answer()
 
     @bot.on(events.NewMessage(pattern=r"^/bc (.+)$"))
@@ -274,11 +274,10 @@ def register(bot):
         users = await storage.list_users()
         sent, failed = 0, 0
         for uid, u in users.items():
-            if u.get("stage") == "verified" and not u.get("banned"):
-                try:
-                    await bot.send_message(int(uid), text)
-                    sent += 1
-                    await asyncio.sleep(0.1)
-                except Exception:
-                    failed += 1
+            try:
+                await bot.send_message(int(uid), text)
+                sent += 1
+                await asyncio.sleep(0.1)
+            except Exception:
+                failed += 1
         await e.reply(f"📢 أُرسلت لـ *{sent}* | فشل *{failed}*", parse_mode="markdown")
